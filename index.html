@@ -83,7 +83,6 @@ const r2 = n => Math.round((+n + Number.EPSILON) * 100) / 100;
 const fmt = n => r2(n || 0).toLocaleString('en-US', {maximumFractionDigits: 2});
 const CUR = {AFN: 'افغانی', USD: 'دالر'};
 const CURS = ['AFN', 'USD'];
-const SRC = {solar: 'سولر', gov: 'برق دولتی'};
 const money = (n, c) => `<span dir="ltr">${fmt(n)}</span> ${CUR[c]}`;
 const toLatin = s => String(s ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').replace(/٬/g, ',');
 const byId = (arr, id) => arr.find(x => x.id === id);
@@ -161,10 +160,32 @@ function defaultState() {
     propTypes: [{id: 't_shop', name: 'دوکان', meters: 1}, {id: 't_hangar', name: 'هنگر', meters: 2}],
     accounts: [{id: 'a_sarafi', name: 'صرافی'}, {id: 'a_p1', name: 'حساب شخصی ۱'}, {id: 'a_p2', name: 'حساب شخصی ۲'}],
     expenseCats: [{id: 'c_clean', name: 'صفایی'}, {id: 'c_gov', name: 'برق دولتی'}, {id: 'c_bank', name: 'کمیشن بانک'}],
-    properties: [], tenants: [], contracts: [], bills: [], payments: [], expenses: [], meterEvents: []
+    groups: [], properties: [], tenants: [], contracts: [], bills: [], payments: [], expenses: [], meterEvents: []
   };
 }
 async function save() { await DB.put('kv', 'state', S); }
+function migrateState() {
+  let changed = false;
+  if (!Array.isArray(S.groups)) { S.groups = []; changed = true; }
+  S.properties.forEach(p => {
+    if (!Object.prototype.hasOwnProperty.call(p, 'groupId')) { p.groupId = null; changed = true; }
+  });
+  const captureGroup = (tx, c) => {
+    if (!Object.prototype.hasOwnProperty.call(tx, 'groupId')) {
+      tx.groupId = propertyGroupId(byId(S.properties, c?.propertyId));
+      changed = true;
+    }
+  };
+  S.bills.forEach(b => captureGroup(b, byId(S.contracts, b.contractId)));
+  S.payments.forEach(p => captureGroup(p, byId(S.contracts, p.contractId)));
+  S.expenses.forEach(e => {
+    if (!Object.prototype.hasOwnProperty.call(e, 'groupId')) {
+      e.groupId = propertyGroupId(byId(S.properties, e.propertyId));
+      changed = true;
+    }
+  });
+  return changed;
+}
 
 // ================= Modals & Forms =================
 const modals = [];
@@ -256,6 +277,10 @@ const propOf = c => byId(S.properties, c.propertyId) || {code: '؟', meters: []}
 const contractLabel = c => `${tenantOf(c).name} — ${propOf(c).code}`;
 const isActive = (c, on = todayIso()) => c.start <= on && (!c.end || c.end >= on);
 const typeOf = p => byId(S.propTypes, p.typeId) || {name: '؟', meters: 0};
+const groupOf = id => byId(S.groups || [], id);
+const propertyGroupId = p => p?.groupId || null;
+const transactionGroupId = (tx, c) => Object.prototype.hasOwnProperty.call(tx, 'groupId') ? tx.groupId : propertyGroupId(byId(S.properties, c?.propertyId));
+const isGovPowerExpense = e => e.catId === 'c_gov' || byId(S.expenseCats, e.catId)?.name === 'برق دولتی';
 function rateAt(c, iso) { const rs = [...c.rates].sort((a, b) => a.from.localeCompare(b.from)); let r = rs[0]; for (const x of rs) if (x.from <= iso) r = x; return r ? r.rate : 0; }
 function allMeters() { const out = []; S.properties.forEach(p => p.meters.forEach(m => out.push({...m, property: p}))); return out; }
 function meterById(id) { for (const p of S.properties) { const m = p.meters.find(x => x.id === id); if (m) return {m, p}; } return {}; }
@@ -359,6 +384,7 @@ function accountLedger(accId) {
 }
 const accountBalance = id => accountLedger(id).bal;
 const propertyOpts = () => S.properties.map(p => [p.id, `${p.code} (${typeOf(p).name})`]);
+const groupOpts = () => [['', '— بدون مجموعه —'], ...(S.groups || []).map(g => [g.id, g.name])];
 const accountOpts = () => S.accounts.map(a => [a.id, a.name]);
 const curOpts = () => CURS.map(k => [k, CUR[k]]);
 const contractOpts = () => [...S.contracts].sort((a, b) => (isActive(b) - isActive(a)) || b.start.localeCompare(a.start)).map(c => [c.id, `${contractLabel(c)} (${CUR[c.currency]})${isActive(c) ? '' : ' — غیرفعال'}`]);
@@ -401,11 +427,11 @@ PAGES.dashboard = () => {
 PAGES.properties = () => {
   const rows = S.properties.map(p => {
     const cs = S.contracts.filter(c => c.propertyId === p.id), cur = cs.find(c => isActive(c));
-    return `<tr><td><a href="#/property/${p.id}"><b>${esc(p.code)}</b></a></td><td>${esc(typeOf(p).name)}</td><td>${esc(p.address)}</td><td>${p.area ? fmt(p.area) + ' م²' : '—'}</td>
+    return `<tr><td><a href="#/property/${p.id}"><b>${esc(p.code)}</b></a></td><td>${esc(typeOf(p).name)}</td><td>${esc(groupOf(p.groupId)?.name || '—')}</td><td>${esc(p.address)}</td><td>${p.area ? fmt(p.area) + ' م²' : '—'}</td>
       <td>${cur ? `<a href="#/tenant/${cur.tenantId}">${esc(tenantOf(cur).name)}</a>` : '<span class="tag off">خالی</span>'}</td><td>${finCell(finByCur(cs))}</td></tr>`;
   }).join('');
   return `<div class="head"><h2>ملک‌ها</h2><button class="btn primary" onclick="propertyForm()">+ ملک جدید</button></div>
-  <div class="card tw"><table><tr><th>اسم/کد</th><th>نوع</th><th>آدرس</th><th>متراژ</th><th>مستأجر فعلی</th><th>بدهی</th></tr>${rows || '<tr><td colspan="6" class="muted">هنوز ملکی ثبت نشده.</td></tr>'}</table></div>`;
+  <div class="card tw"><table><tr><th>اسم/کد</th><th>نوع</th><th>مجموعه (اختیاری)</th><th>آدرس</th><th>متراژ</th><th>مستأجر فعلی</th><th>بدهی</th></tr>${rows || '<tr><td colspan="7" class="muted">هنوز ملکی ثبت نشده.</td></tr>'}</table></div>`;
 };
 window.propertyForm = (id) => {
   const p = id ? byId(S.properties, id) : null;
@@ -414,6 +440,7 @@ window.propertyForm = (id) => {
   const fields = [
     {name: 'code', label: 'اسم یا کد ملک', required: true, value: p?.code},
     {name: 'typeId', label: 'نوع ملک', type: 'select', options: S.propTypes.map(t => [t.id, `${t.name} (${t.meters} متر برق)`]), value: p?.typeId, required: true},
+    {name: 'groupId', label: 'مجموعه (اختیاری)', type: 'select', options: groupOpts(), value: p?.groupId || ''},
     {name: 'address', label: 'آدرس', value: p?.address},
     {name: 'area', label: 'متراژ (متر مربع)', type: 'number', value: p?.area},
     {name: 'note', label: 'توضیحات', type: 'textarea', value: p?.note},
@@ -423,15 +450,14 @@ window.propertyForm = (id) => {
     for (let i = 1; i <= maxM; i++) {
       fields.push({name: `mh${i}`, type: 'html', html: `<b>متر ${i}</b>`, show: v => nM(v) >= i});
       fields.push({name: `mi${i}`, label: `عدد اولیه متر ${i}`, type: 'number', required: true, show: v => nM(v) >= i});
-      fields.push({name: `ms${i}`, label: `منبع برق متر ${i}`, type: 'select', options: Object.entries(SRC), show: v => nM(v) >= i});
     }
   }
   openForm({title: p ? 'ویرایش ملک' : 'ملک جدید', fields, onSubmit: v => {
     if (S.properties.some(x => x.code === v.code && x.id !== id)) return 'این اسم/کد قبلاً ثبت شده است';
-    if (p) { Object.assign(p, {code: v.code, typeId: v.typeId, address: v.address, area: v.area, note: v.note}); return; }
+    if (p) { Object.assign(p, {code: v.code, typeId: v.typeId, groupId: v.groupId || null, address: v.address, area: v.area, note: v.note}); return; }
     const meters = [];
-    for (let i = 1; i <= nM(v); i++) meters.push({id: uid(), name: `متر ${i}`, source: v[`ms${i}`], initial: v[`mi${i}`], initialDate: v.mdate});
-    const np = {id: uid(), code: v.code, typeId: v.typeId, address: v.address, area: v.area, note: v.note, meters, docs: [], lat: null, lng: null, locNote: ''};
+    for (let i = 1; i <= nM(v); i++) meters.push({id: uid(), name: `متر ${i}`, initial: v[`mi${i}`], initialDate: v.mdate});
+    const np = {id: uid(), code: v.code, typeId: v.typeId, groupId: v.groupId || null, address: v.address, area: v.area, note: v.note, meters, docs: [], lat: null, lng: null, locNote: ''};
     S.properties.push(np);
     return () => { location.hash = '#/property/' + np.id; };
   }});
@@ -450,7 +476,7 @@ PAGES.property = id => {
   const cur = cs.find(c => isActive(c));
   const meters = p.meters.map(m => {
     const st = meterState(m.id);
-    return `<tr><td><b>${esc(m.name)}</b></td><td><span class="tag">${SRC[m.source]}</span></td><td>${fmt(m.initial)} <small class="muted">${fd(m.initialDate)}</small></td>
+    return `<tr><td><b>${esc(m.name)}</b></td><td>${fmt(m.initial)} <small class="muted">${fd(m.initialDate)}</small></td>
       <td>${fmt(st.baseline)} <small class="muted">${fd(st.lastDate)}</small></td>
       <td class="btns"><button class="btn sm" onclick="meterHistory('${m.id}')">تاریخچه قرائت‌ها</button><button class="btn sm" onclick="meterReplaceForm('${m.id}')">تعویض متر</button><button class="btn sm" onclick="meterForm('${p.id}','${m.id}')">ویرایش</button></td></tr>`;
   }).join('');
@@ -459,13 +485,15 @@ PAGES.property = id => {
   return `<div class="head"><h2>${esc(p.code)} <span class="tag">${esc(typeOf(p).name)}</span></h2><div class="btns">
     <button class="btn" onclick="propertyForm('${p.id}')">ویرایش</button><button class="btn danger" onclick="deleteProperty('${p.id}')">حذف</button></div></div>
   <div class="card"><div class="kv"><div>آدرس</div><div>${esc(p.address) || '—'}</div><div>متراژ</div><div>${p.area ? fmt(p.area) + ' متر مربع' : '—'}</div>
+    <div>مجموعه</div><div>${esc(groupOf(p.groupId)?.name || 'بدون مجموعه')} <button class="btn sm" onclick="propertyForm('${p.id}')">تغییر</button></div>
     <div>مستأجر فعلی</div><div>${cur ? `<a href="#/tenant/${cur.tenantId}">${esc(tenantOf(cur).name)}</a> — ${esc(tenantOf(cur).phone)} — <a href="#/contract/${cur.id}">قرارداد</a>` : '<span class="tag off">خالی</span>'}</div>
     ${p.note ? `<div>توضیحات</div><div>${esc(p.note)}</div>` : ''}</div></div>
   <div class="card"><h3>خلاصه وضعیت مالی (همه مستأجرهای این ملک)</h3>${finStats(finByCur(cs))}</div>
   <div class="card tw"><h3>مستأجر فعلی و تاریخچه مستأجرها <button class="btn sm primary" onclick="contractForm(null,'${p.id}')">+ قرارداد جدید</button></h3>
     <table><tr><th>مستأجر</th><th>شروع</th><th>ختم</th><th>کرایه</th><th>وضعیت</th><th></th></tr>${hist || '<tr><td colspan="6" class="muted">قراردادی ثبت نشده.</td></tr>'}</table></div>
   <div class="card tw"><h3>مترهای برق <span class="btns">${cur ? `<button class="btn sm primary" onclick="billForm('${cur.id}')">+ بل برق</button>` : ''}<button class="btn sm" onclick="meterForm('${p.id}')">+ افزودن متر</button></span></h3>
-    <table><tr><th>متر</th><th>منبع</th><th>عدد اولیه</th><th>آخرین عدد</th><th></th></tr>${meters || '<tr><td colspan="5" class="muted">متری ثبت نشده.</td></tr>'}</table></div>
+    <div class="hint">هر قرائت، مصرف مجموع برق سولر و دولتی را نشان می‌دهد؛ منبع‌ها در متر دوکان قابل تفکیک نیستند.</div>
+    <table><tr><th>متر</th><th>عدد اولیه</th><th>آخرین عدد</th><th></th></tr>${meters || '<tr><td colspan="4" class="muted">متری ثبت نشده.</td></tr>'}</table></div>
   <div class="card"><h3>موقعیت روی نقشه <button class="btn sm" onclick="locationForm('${p.id}')">تعیین / ویرایش موقعیت</button></h3>
     ${p.lat != null ? `<div id="miniMap" class="map"></div><div class="hint" dir="ltr" style="text-align:right">${p.lat.toFixed(6)}, ${p.lng.toFixed(6)} — <a target="_blank" href="https://www.google.com/maps?q=${p.lat},${p.lng}">باز کردن در Google Maps</a></div>` : '<div class="muted">موقعیت ثبت نشده.</div>'}
     ${p.locNote ? `<p>${esc(p.locNote)}</p>` : ''}</div>
@@ -476,13 +504,12 @@ window.meterForm = (pid, mid) => {
   const used = m && meterTimeline(m.id).length > 1;
   const fields = [
     {name: 'name', label: 'اسم متر', required: true, value: m?.name || `متر ${p.meters.length + 1}`},
-    {name: 'source', label: 'منبع برق', type: 'select', options: Object.entries(SRC), value: m?.source},
   ];
   if (!used) fields.push({name: 'initial', label: 'عدد اولیه', type: 'number', required: true, value: m?.initial}, {name: 'initialDate', label: 'تاریخ قرائت اولیه', type: 'date', required: true, value: m?.initialDate || todayIso()});
   else fields.push({name: 'h', type: 'html', html: '<div class="hint">عدد اولیه این متر به دلیل داشتن قرائت قابل تغییر نیست. تغییر منبع برق روی بل‌های قبلی اثر ندارد.</div>'});
   openForm({title: m ? 'ویرایش متر' : 'افزودن متر', fields, onSubmit: v => {
-    if (m) { m.name = v.name; m.source = v.source; if (!used) { m.initial = v.initial; m.initialDate = v.initialDate; } }
-    else p.meters.push({id: uid(), name: v.name, source: v.source, initial: v.initial, initialDate: v.initialDate});
+    if (m) { m.name = v.name; if (!used) { m.initial = v.initial; m.initialDate = v.initialDate; } }
+    else p.meters.push({id: uid(), name: v.name, initial: v.initial, initialDate: v.initialDate});
   }});
 };
 window.meterReplaceForm = mid => {
@@ -507,7 +534,7 @@ window.meterHistory = mid => {
     if (e.kind === 'bill') { const c = byId(S.contracts, e.bill.contractId); return `<tr><td>${fd(e.date)}</td><td>قرائت بل — ${c ? esc(tenantOf(c).name) : ''}</td><td>${fmt(e.line.prev)} ← ${fmt(e.line.cur)}</td><td>${fmt(e.line.consumption)} kWh × ${fmt(e.bill.rate)} = ${money(e.line.amount, e.bill.currency)}</td><td></td></tr>`; }
     return `<tr><td>${fd(e.date)}</td><td class="warn">تعویض متر ${e.ev.note ? '— ' + esc(e.ev.note) : ''}</td><td>آخر قدیمی: ${fmt(e.ev.oldFinal)} / شروع جدید: ${fmt(e.ev.newStart)}</td><td>—</td><td>${e === last ? `<button class="btn sm danger" onclick="delMeterEvent('${e.ev.id}')">حذف</button>` : ''}</td></tr>`;
   }).join('');
-  openModal(`تاریخچه قرائت‌های ${esc(m.name)} (${SRC[m.source]})`, `<div class="tw"><table><tr><th>تاریخ</th><th>نوع</th><th>عدد</th><th>مصرف / مبلغ</th><th></th></tr>${rows}</table></div>`, {wide: true});
+  openModal(`تاریخچه قرائت‌های ${esc(m.name)}`, `<div class="tw"><table><tr><th>تاریخ</th><th>نوع</th><th>عدد</th><th>مصرف / مبلغ</th><th></th></tr>${rows}</table></div>`, {wide: true});
 };
 window.delMeterEvent = async id => { if (!confirm('ثبت تعویض متر حذف شود؟')) return; S.meterEvents = S.meterEvents.filter(e => e.id !== id); await save(); closeModal(); route(); };
 
@@ -723,7 +750,7 @@ function billsTable(list) {
   if (!list.length) return '<div class="muted">بلی ثبت نشده.</div>';
   return `<table><tr><th>تاریخ</th><th>مستأجر / ملک</th><th>ریز مترها</th><th>نرخ</th><th>مبلغ کل</th><th></th></tr>${list.map(b => {
     const c = byId(S.contracts, b.contractId);
-    const lines = b.lines.map(l => { const {m} = meterById(l.meterId); return `<div>${esc(m ? m.name : '؟')} <small class="muted">(${SRC[l.source]})</small>: ${fmt(l.prev)} ← ${fmt(l.cur)}${l.replaced ? ' <small class="warn">(تعویض متر)</small>' : ''} = <b>${fmt(l.consumption)}</b> kWh → ${fmt(l.amount)}</div>`; }).join('');
+    const lines = b.lines.map(l => { const {m} = meterById(l.meterId); return `<div>${esc(m ? m.name : '؟')}: ${fmt(l.prev)} ← ${fmt(l.cur)}${l.replaced ? ' <small class="warn">(تعویض متر)</small>' : ''} = <b>${fmt(l.consumption)}</b> kWh → ${fmt(l.amount)}</div>`; }).join('');
     return `<tr><td>${fd(b.date)}<div class="hint">از ${fdText(b.lines[0]?.prevDate)}</div></td><td>${c ? `<a href="#/contract/${c.id}">${esc(contractLabel(c))}</a>` : '؟'}</td><td>${lines}</td><td>${fmt(b.rate)}</td><td><b>${money(b.total, b.currency)}</b></td><td><button class="btn sm danger" onclick="deleteBill('${b.id}')">حذف</button></td></tr>`;
   }).join('')}</table>`;
 }
@@ -743,7 +770,7 @@ window.billForm = cid => {
   p.meters.forEach(m => {
     const st = sts[m.id];
     const rep = st.reps.length ? `<div class="warn">تعویض متر در ${st.reps.map(r => fdText(r.date)).join('، ')} ثبت شده؛ عدد متر جدید از ${fmt(st.baseline)} شروع شده.</div>` : '';
-    fields.push({name: 'i_' + m.id, type: 'html', html: `<div class="meterbox"><b>${esc(m.name)}</b> — ${SRC[m.source]}<br>قرائت قبلی: <b>${fmt(st.prev.value)}</b> در ${fd(st.prev.date)}${rep}</div>`});
+    fields.push({name: 'i_' + m.id, type: 'html', html: `<div class="meterbox"><b>${esc(m.name)}</b> — مصرف مجموع سولر و دولتی<br>قرائت قبلی: <b>${fmt(st.prev.value)}</b> در ${fd(st.prev.date)}${rep}</div>`});
     fields.push({name: 'c_' + m.id, label: `عدد فعلی ${m.name} (اجباری)`, type: 'number', required: true});
   });
   fields.push({name: 'pv', type: 'html', html: '<div class="preview" id="bprev"></div>'}, {name: 'note', label: 'توضیح'});
@@ -759,7 +786,7 @@ window.billForm = cid => {
   };
   openForm({title: `بل برق — ${esc(contractLabel(c))}`, wide: true, fields, onChange: (v, f) => {
     const r = calc(v);
-    $('#bprev', f).innerHTML = `نرخ این مشتری: <b>${fmt(r.rate)}</b> ${CUR[c.currency]} / kWh<br>` + r.lines.map(l => l.missing ? `<div class="muted">${esc(l.m.name)}: عدد فعلی وارد نشده</div>` : l.bad ? `<div class="debt">${esc(l.m.name)}: عدد فعلی (${fmt(l.cur)}) از قبلی (${fmt(l.st.baseline)}) کمتر است — اگر متر عوض شده، اول «تعویض متر» را ثبت کنید.</div>` : `<div>${esc(l.m.name)} (${SRC[l.m.source]}): مصرف ${fmt(l.consumption)} kWh × ${fmt(r.rate)} = <b>${fmt(l.amount)}</b></div>`).join('') + (r.lines.length > 1 ? `<div><b>جمع: ${money(r.total, c.currency)}</b></div>` : '');
+    $('#bprev', f).innerHTML = `نرخ این مشتری: <b>${fmt(r.rate)}</b> ${CUR[c.currency]} / kWh<br>` + r.lines.map(l => l.missing ? `<div class="muted">${esc(l.m.name)}: عدد فعلی وارد نشده</div>` : l.bad ? `<div class="debt">${esc(l.m.name)}: عدد فعلی (${fmt(l.cur)}) از قبلی (${fmt(l.st.baseline)}) کمتر است — اگر متر عوض شده، اول «تعویض متر» را ثبت کنید.</div>` : `<div>${esc(l.m.name)}: مصرف مجموع ${fmt(l.consumption)} kWh × ${fmt(r.rate)} = <b>${fmt(l.amount)}</b></div>`).join('') + (r.lines.length > 1 ? `<div><b>جمع: ${money(r.total, c.currency)}</b></div>` : '');
   }, onSubmit: v => {
     const r = calc(v);
     for (const l of r.lines) {
@@ -767,8 +794,8 @@ window.billForm = cid => {
       if (l.bad) return `عدد فعلی ${l.m.name} از عدد قبلی کمتر است. اگر متر عوض شده، اول «تعویض متر» را ثبت کنید.`;
       if (v.date < l.st.lastDate) return `تاریخ بل نباید قبل از آخرین قرائت ${l.m.name} (${fdText(l.st.lastDate)}) باشد`;
     }
-    S.bills.push({id: uid(), ts: Date.now(), contractId: c.id, date: v.date, rate: r.rate, currency: c.currency, note: v.note, total: r.total,
-      lines: r.lines.map(l => ({meterId: l.m.id, source: l.m.source, prevDate: l.st.prev.date, prev: l.st.prev.value, replaced: l.st.reps.length > 0, cur: l.cur, consumption: l.consumption, amount: l.amount}))});
+    S.bills.push({id: uid(), ts: Date.now(), contractId: c.id, groupId: propertyGroupId(p), date: v.date, rate: r.rate, currency: c.currency, note: v.note, total: r.total,
+      lines: r.lines.map(l => ({meterId: l.m.id, prevDate: l.st.prev.date, prev: l.st.prev.value, replaced: l.st.reps.length > 0, cur: l.cur, consumption: l.consumption, amount: l.amount}))});
     toast('بل برق ثبت شد');
   }});
 };
@@ -830,7 +857,7 @@ window.paymentForm = cid => {
       rentPart = v.rentPart; elecPart = v.elecPart;
     }
     S.seq.receipt = (S.seq.receipt || 0) + 1;
-    const np = {id: uid(), ts: Date.now(), no: S.seq.receipt, contractId: c.id, date: v.date, amount: v.amount, currency: v.currency, fx: v.currency !== c.currency ? v.fx : null, payer: v.payer, purpose: v.purpose, rentPart, elecPart, accountId: v.accountId, note: v.note};
+    const np = {id: uid(), ts: Date.now(), no: S.seq.receipt, contractId: c.id, groupId: propertyGroupId(propOf(c)), date: v.date, amount: v.amount, currency: v.currency, fx: v.currency !== c.currency ? v.fx : null, payer: v.payer, purpose: v.purpose, rentPart, elecPart, accountId: v.accountId, note: v.note};
     S.payments.push(np);
     return () => {
       const b = openModal('پرداخت ثبت شد', `<p class="ok">پول دریافتی ثبت شد.</p><div class="btns"><button class="btn primary" id="mkR">ساختن رسید</button><button class="btn" id="clR">بستن</button></div>`);
@@ -874,10 +901,10 @@ PAGES.account = id => {
 // ---------- Expenses ----------
 PAGES.expenses = () => {
   const list = [...S.expenses].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
-  const rows = list.map(e => `<tr><td>${fd(e.date)}</td><td>${esc((byId(S.expenseCats, e.catId) || {}).name)}</td><td><b>${money(e.amount, e.currency)}</b></td><td>${esc((byId(S.accounts, e.accountId) || {}).name)}</td><td>${e.propertyId ? `<a href="#/property/${e.propertyId}">${esc((byId(S.properties, e.propertyId) || {}).code)}</a>` : '—'}</td><td>${esc(e.note)}</td>
+  const rows = list.map(e => `<tr><td>${fd(e.date)}</td><td>${esc((byId(S.expenseCats, e.catId) || {}).name)}</td><td><b>${money(e.amount, e.currency)}</b></td><td>${esc((byId(S.accounts, e.accountId) || {}).name)}</td><td>${e.propertyId ? `<a href="#/property/${e.propertyId}">${esc((byId(S.properties, e.propertyId) || {}).code)}</a>` : '—'}</td><td>${esc(groupOf(e.groupId)?.name || '—')}</td><td>${esc(e.note)}</td>
     <td class="btns"><button class="btn sm" onclick="expenseForm('${e.id}')">ویرایش</button><button class="btn sm danger" onclick="deleteExpense('${e.id}')">حذف</button></td></tr>`).join('');
   return `<div class="head"><h2>هزینه‌ها</h2><div class="btns"><button class="btn primary" onclick="expenseForm()">+ هزینه جدید</button><button class="btn" onclick="listItemForm('expenseCats')">+ دسته جدید</button></div></div>
-  <div class="card tw"><table><tr><th>تاریخ</th><th>دسته</th><th>مبلغ</th><th>از حساب</th><th>ملک</th><th>توضیح</th><th></th></tr>${rows || '<tr><td colspan="7" class="muted">هزینه‌ای ثبت نشده.</td></tr>'}</table></div>`;
+  <div class="card tw"><table><tr><th>تاریخ</th><th>دسته</th><th>مبلغ</th><th>از حساب</th><th>ملک</th><th>مجموعه</th><th>توضیح</th><th></th></tr>${rows || '<tr><td colspan="8" class="muted">هزینه‌ای ثبت نشده.</td></tr>'}</table></div>`;
 };
 window.expenseForm = id => {
   const e = id ? byId(S.expenses, id) : null;
@@ -889,9 +916,12 @@ window.expenseForm = id => {
     {name: 'note', label: 'توضیح', value: e?.note},
     {name: 'accountId', label: 'از کدام حساب پرداخت شد', type: 'select', options: accountOpts(), value: e?.accountId, required: true},
     {name: 'propertyId', label: 'مربوط به ملک (اختیاری)', type: 'select', options: [['', '— هیچ —'], ...propertyOpts()], value: e?.propertyId},
+    {name: 'groupId', label: 'مربوط به مجموعه (اختیاری)', type: 'select', options: groupOpts(), value: e?.groupId || (e?.propertyId ? byId(S.properties, e.propertyId)?.groupId : '') || ''},
+    {name: 'help', type: 'html', html: '<div class="hint">برای قبض مجموعی برق دولت، دسته «برق دولتی» و مجموعه مربوط را انتخاب کنید. پول برق مستأجرها جداگانه درآمد ثبت می‌شود.</div>', show: v => v.catId === 'c_gov' || byId(S.expenseCats, v.catId)?.name === 'برق دولتی'},
   ], onSubmit: v => {
     if (!(v.amount > 0)) return 'مبلغ باید بیشتر از صفر باشد';
-    const d = {amount: v.amount, currency: v.currency, date: v.date, catId: v.catId, note: v.note, accountId: v.accountId, propertyId: v.propertyId || null};
+    const p = byId(S.properties, v.propertyId);
+    const d = {amount: v.amount, currency: v.currency, date: v.date, catId: v.catId, note: v.note, accountId: v.accountId, propertyId: v.propertyId || null, groupId: v.groupId || propertyGroupId(p)};
     if (e) Object.assign(e, d); else S.expenses.push({id: uid(), ts: Date.now(), ...d});
   }});
 };
@@ -910,21 +940,42 @@ PAGES.reports = () => {
     + CURS.filter(k => dt[k].r + dt[k].e > 0).map(k => `<tr class="tot"><td colspan="3">جمع</td><td>${CUR[k]}</td><td>${fmt(dt[k].r)}</td><td>${fmt(dt[k].e)}</td><td>${fmt(dt[k].r + dt[k].e)}</td></tr>`).join('');
   // income & expenses by month
   const M = {};
-  const add = (k, cur, f, v) => { M[k] = M[k] || {}; M[k][cur] = M[k][cur] || {rent: 0, solar: 0, gov: 0, elec: 0, exp: 0}; M[k][cur][f] += v; };
+  const add = (k, cur, f, v) => { M[k] = M[k] || {}; M[k][cur] = M[k][cur] || {rent: 0, elec: 0, exp: 0}; M[k][cur][f] += v; };
   if (RP.basis === 'accrual') {
     S.contracts.forEach(c => rentPeriods(c, RP.to).forEach(p => { if (inR(p.from)) add(mKey(p.from), c.currency, 'rent', p.amount); }));
-    S.bills.filter(b => inR(b.date)).forEach(b => b.lines.forEach(l => add(mKey(b.date), b.currency, l.source === 'solar' ? 'solar' : 'gov', l.amount)));
+    S.bills.filter(b => inR(b.date)).forEach(b => add(mKey(b.date), b.currency, 'elec', b.total));
   } else S.payments.filter(p => inR(p.date)).forEach(p => { add(mKey(p.date), p.currency, 'rent', p.rentPart); add(mKey(p.date), p.currency, 'elec', p.elecPart); });
   S.expenses.filter(e => inR(e.date)).forEach(e => add(mKey(e.date), e.currency, 'exp', e.amount));
   const keys = Object.keys(M).map(Number).sort();
   const acc = RP.basis === 'accrual';
   const incTables = CURS.map(k => {
     const ks = keys.filter(x => M[x][k]); if (!ks.length) return '';
-    const T = {rent: 0, solar: 0, gov: 0, elec: 0, exp: 0};
-    const row = (lab, x, cls = '') => { const inc = x.rent + x.solar + x.gov + x.elec, net = inc - x.exp; return `<tr class="${cls}"><td>${lab}</td><td>${fmt(x.rent)}</td>${acc ? `<td>${fmt(x.solar)}</td><td>${fmt(x.gov)}</td>` : `<td>${fmt(x.elec)}</td>`}<td><b>${fmt(inc)}</b></td><td>${fmt(x.exp)}</td><td class="${net < 0 ? 'debt' : 'ok'}"><b>${fmt(net)}</b></td></tr>`; };
+    const T = {rent: 0, elec: 0, exp: 0};
+    const row = (lab, x, cls = '') => { const inc = x.rent + x.elec, net = inc - x.exp; return `<tr class="${cls}"><td>${lab}</td><td>${fmt(x.rent)}</td><td>${fmt(x.elec)}</td><td><b>${fmt(inc)}</b></td><td>${fmt(x.exp)}</td><td class="${net < 0 ? 'debt' : 'ok'}"><b>${fmt(net)}</b></td></tr>`; };
     const body = ks.map(x => { const m = M[x][k]; Object.keys(T).forEach(f => T[f] += m[f]); return row(monthName(Math.floor(x / 100), x % 100), m); }).join('') + row('جمع', T, 'tot');
-    return `<h4>${CUR[k]}</h4><div class="tw"><table><tr><th>ماه</th><th>کرایه</th>${acc ? '<th>برق سولر</th><th>برق دولتی</th>' : '<th>برق</th>'}<th>جمع درآمد</th><th>هزینه‌ها</th><th>سود خالص</th></tr>${body}</table></div>`;
+    return `<h4>${CUR[k]}</h4><div class="tw"><table><tr><th>ماه</th><th>درآمد کرایه</th><th>درآمد برق مستأجرها</th><th>جمع درآمد</th><th>هزینه‌ها (شامل قبض دولتی)</th><th>سود خالص</th></tr>${body}</table></div>`;
   }).join('');
+  const groupTotals = {};
+  (S.groups || []).forEach(g => groupTotals[g.id] = {AFN: {income: 0, cost: 0}, USD: {income: 0, cost: 0}});
+  const addGroupIncome = (tx, c, amount, currency) => {
+    const g = groupTotals[transactionGroupId(tx, c)];
+    if (g && CURS.includes(currency)) g[currency].income = r2(g[currency].income + amount);
+  };
+  if (RP.basis === 'accrual') {
+    S.bills.filter(b => inR(b.date)).forEach(b => addGroupIncome(b, byId(S.contracts, b.contractId), b.total, b.currency));
+  } else {
+    S.payments.filter(p => inR(p.date) && p.elecPart > 0).forEach(p => addGroupIncome(p, byId(S.contracts, p.contractId), p.elecPart, p.currency));
+  }
+  S.expenses.filter(e => inR(e.date) && isGovPowerExpense(e)).forEach(e => {
+    const gid = Object.prototype.hasOwnProperty.call(e, 'groupId') ? e.groupId : propertyGroupId(byId(S.properties, e.propertyId));
+    const g = groupTotals[gid];
+    if (g && CURS.includes(e.currency)) g[e.currency].cost = r2(g[e.currency].cost + e.amount);
+  });
+  const groupRows = (S.groups || []).flatMap(g => CURS.map(cur => {
+    const x = groupTotals[g.id][cur];
+    if (!x.income && !x.cost) return '';
+    return `<tr><td>${esc(g.name)}</td><td>${CUR[cur]}</td><td>${fmt(x.income)}</td><td>${fmt(x.cost)}</td><td class="${x.income - x.cost < 0 ? 'debt' : 'ok'}"><b>${fmt(x.income - x.cost)}</b></td></tr>`;
+  })).join('');
   // expenses by category
   const EC = {};
   S.expenses.filter(e => inR(e.date)).forEach(e => { EC[e.catId] = EC[e.catId] || zero(); EC[e.catId][e.currency] += e.amount; });
@@ -937,9 +988,10 @@ PAGES.reports = () => {
     <div style="min-width:150px"><label>تا تاریخ</label><input data-date name="to" value="${fmtCal(RP.to)}"></div>
     <div style="min-width:200px"><label>مبنای درآمد</label><select name="basis"><option value="accrual" ${acc ? 'selected' : ''}>حساب‌شده (کرایه و بل‌های صادرشده)</option><option value="cash" ${!acc ? 'selected' : ''}>دریافت‌شده (پول نقد رسیده)</option></select></div>
     <button class="btn primary" type="submit">نمایش</button></form>
-    <div class="hint">بازه: ${fdText(RP.from)} تا ${fdText(RP.to)}. ${acc ? 'تفکیک برق سولر و دولتی بر اساس منبع هر متر در بل‌ها است.' : 'در مبنای دریافت‌شده، پول برق بدون تفکیک منبع نشان داده می‌شود (پول خودکار تقسیم نمی‌شود).'}</div></div>
+    <div class="hint">بازه: ${fdText(RP.from)} تا ${fdText(RP.to)}. درآمد برق مستأجرها یکجا ثبت می‌شود و قبض کلی دولت در دسته هزینهٔ «برق دولتی» می‌آید؛ این دو در گزارش کل باهم جمع یا جابه‌جا نمی‌شوند.</div></div>
   <div class="card tw"><h3>لیست بدهکارها (وضعیت امروز)</h3>${debt.length ? `<table><tr><th>مستأجر</th><th>موبایل</th><th>ملک</th><th>واحد</th><th>بدهی کرایه</th><th>بدهی برق</th><th>جمع</th></tr>${debtRows}</table>` : '<div class="ok">بدهکاری وجود ندارد.</div>'}</div>
   <div class="card"><h3>درآمد ماهانه، هزینه‌ها و سود خالص</h3>${incTables || '<div class="muted">در این بازه داده‌ای نیست.</div>'}</div>
+  ${S.groups?.length ? `<div class="card tw"><h3>گزارش برق به تفکیک مجموعه</h3><div class="hint">خالص برق = درآمد برق مستأجرهای مجموعه منهای قبض دولتی ثبت‌شده برای همان مجموعه. این مبلغ در سود خالص کل نیز با سایر درآمدها و هزینه‌ها محاسبه شده است.</div>${groupRows ? `<table><tr><th>مجموعه</th><th>واحد پول</th><th>درآمد برق مستأجرها</th><th>هزینه قبض دولت</th><th>خالص برق</th></tr>${groupRows}</table>` : '<div class="muted">در این بازه برای مجموعه‌ها درآمد یا هزینه برق ثبت نشده.</div>'}</div>` : ''}
   <div class="card tw"><h3>هزینه‌ها به تفکیک دسته</h3>${ecRows ? `<table><tr><th>دسته</th><th>افغانی</th><th>دالر</th></tr>${ecRows}<tr class="tot"><td>جمع</td><td>${fmt(ecT.AFN)}</td><td>${fmt(ecT.USD)}</td></tr></table>` : '<div class="muted">هزینه‌ای در این بازه نیست.</div>'}</div>
   <div class="card tw"><h3>موجودی هر حساب (امروز)</h3><table><tr><th>حساب</th><th>افغانی</th><th>دالر</th></tr>${accRows}</table></div>`;
 };
@@ -953,6 +1005,7 @@ document.addEventListener('submit', e => {
 // ---------- Settings ----------
 const LISTS = {
   propTypes: {title: 'انواع ملک', used: id => S.properties.some(p => p.typeId === id)},
+  groups: {title: 'مجموعه‌های اختیاری ملک‌ها', used: id => S.properties.some(p => p.groupId === id) || S.expenses.some(e => e.groupId === id) || S.bills.some(b => b.groupId === id) || S.payments.some(p => p.groupId === id)},
   accounts: {title: 'حساب‌ها (محل رسید پول)', used: id => S.payments.some(p => p.accountId === id) || S.expenses.some(e => e.accountId === id)},
   expenseCats: {title: 'دسته‌های هزینه', used: id => S.expenses.some(e => e.catId === id)},
 };
@@ -976,7 +1029,7 @@ PAGES.settings = () => {
   return `<div class="head"><h2>تنظیمات</h2></div>
   <div class="card"><h3>تقویم اصلی</h3><div class="btns">${['jalali', 'gregorian'].map(c => `<label class="btn ${cal() === c ? 'primary' : ''}"><input type="radio" name="cal" style="display:none" onchange="setCal('${c}')" ${cal() === c ? 'checked' : ''}>${calName(c)}</label>`).join('')}</div>
     <div class="hint">تقویم دیگر کنار هر تاریخ نمایش داده می‌شود. ماه‌های کرایه هر قرارداد بر اساس تقویمی حساب می‌شود که هنگام ثبت آن قرارداد انتخاب بود.</div></div>
-  ${lst('propTypes')}${lst('accounts')}${lst('expenseCats')}
+  ${lst('propTypes')}${lst('groups')}${lst('accounts')}${lst('expenseCats')}
   <div class="card"><h3>پشتیبان‌گیری</h3><p class="hint">اطلاعات فقط روی همین مرورگر/دستگاه ذخیره است. به‌طور منظم فایل پشتیبان بگیرید.</p>
     <div class="btns"><button class="btn primary" onclick="exportData()">دانلود فایل پشتیبان</button><label class="btn">بازگردانی از فایل<input type="file" accept=".json,application/json" style="display:none" onchange="importData(this.files[0])"></label><button class="btn danger" onclick="wipeData()">پاک کردن همه اطلاعات</button></div></div>`;
 };
@@ -1011,6 +1064,7 @@ window.wipeData = async () => {
     await DB.open();
     S = await DB.get('kv', 'state');
     if (!S) { S = defaultState(); await save(); }
+    if (migrateState()) await save();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
     route();
   } catch (e) { $('#main').innerHTML = `<div class="card debt">ذخیره‌سازی مرورگر در دسترس نیست: ${esc(e.message)}</div>`; }
