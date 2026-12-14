@@ -1,0 +1,1020 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مدیریت کرایه ملک‌ها</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+<style>
+:root{--bg:#f4f6f9;--pri:#0f766e;--pri2:#115e59;--red:#b91c1c;--green:#15803d;--muted:#6b7280;--bd:#e5e7eb}
+*{box-sizing:border-box}
+body{margin:0;font-family:Vazirmatn,Tahoma,"Segoe UI",sans-serif;background:var(--bg);color:#111827;font-size:15px}
+a{color:var(--pri2)}
+.layout{display:flex;min-height:100vh}
+nav.side{width:210px;background:#0f172a;color:#fff;padding:10px 0;flex-shrink:0}
+nav.side .brand{padding:10px 18px 16px;font-weight:700;font-size:17px}
+nav.side a{display:block;color:#cbd5e1;padding:10px 18px;text-decoration:none}
+nav.side a.on{background:var(--pri);color:#fff}
+main{flex:1;padding:18px;min-width:0}
+@media(max-width:800px){.layout{flex-direction:column}nav.side{width:auto;display:flex;overflow-x:auto;white-space:nowrap;padding:0;position:sticky;top:0;z-index:50}nav.side a{padding:12px 13px}nav.side .brand{display:none}main{padding:10px}}
+.head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.head h2{margin:0;font-size:20px}
+.card{background:#fff;border-radius:10px;padding:14px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.07)}
+.card h3{margin:0 0 10px;font-size:16px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{padding:7px 8px;border-bottom:1px solid var(--bd);text-align:right;vertical-align:top}
+th{background:#f9fafb;font-weight:600;font-size:13px;white-space:nowrap}
+tr.tot td{font-weight:700;background:#f9fafb}
+.btn{display:inline-block;border:1px solid #d1d5db;background:#fff;border-radius:8px;padding:7px 12px;font:inherit;font-size:14px;cursor:pointer;text-decoration:none;color:#111827}
+.btn.primary{background:var(--pri);color:#fff;border-color:var(--pri)}
+.btn.danger{color:var(--red);border-color:#fecaca}
+.btn.sm{padding:3px 8px;font-size:12px}
+.btns{display:flex;gap:6px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.stat{background:#f9fafb;border:1px solid var(--bd);border-radius:10px;padding:10px}
+.stat .l{font-size:12px;color:var(--muted)}.stat .v{font-size:17px;font-weight:700;margin-top:4px}
+.kv{display:grid;grid-template-columns:140px 1fr;gap:6px 10px}.kv div:nth-child(odd){color:var(--muted)}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:30px 10px;overflow:auto;z-index:1000}
+.modal{background:#fff;border-radius:12px;width:100%;max-width:520px;padding:16px}
+.modal.wide{max-width:860px}
+.modal .mh{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.modal .mh b{font-size:17px}.modal .x{background:none;border:0;font-size:22px;cursor:pointer}
+.form .f{margin-bottom:10px}
+.form label{display:block;font-size:13px;margin-bottom:4px;color:#374151}
+.req{color:var(--red)}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;font:inherit;background:#fff}
+input[data-date]{direction:ltr;text-align:right}
+.hint{font-size:12px;color:var(--muted);margin-top:3px}
+.err{color:var(--red);margin:6px 0;min-height:1em}
+.actions{display:flex;gap:8px;margin-top:8px}
+.debt{color:var(--red);font-weight:600}.ok{color:var(--green)}.muted{color:var(--muted)}.warn{color:#b45309}
+.tag{display:inline-block;font-size:12px;border-radius:20px;padding:1px 8px;background:#e0f2f1;color:var(--pri2)}
+.tag.off{background:#f3f4f6;color:var(--muted)}
+.meterbox{background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;padding:8px;font-size:14px}
+.preview{background:#fefce8;border:1px solid #fde68a;border-radius:8px;padding:8px;font-size:14px}
+.docs{display:flex;gap:10px;flex-wrap:wrap}
+.doc{width:130px;border:1px solid var(--bd);border-radius:8px;padding:6px;text-align:center;font-size:12px;word-break:break-all}
+.doc img{width:100%;height:90px;object-fit:cover;border-radius:6px;cursor:pointer}
+.doc .pdf{height:90px;display:flex;align-items:center;justify-content:center;background:#fee2e2;border-radius:6px;font-weight:700;color:var(--red)}
+.map{height:280px;border-radius:8px;border:1px solid var(--bd)}
+.receipt{border:2px dashed #9ca3af;padding:16px;border-radius:8px}
+.receipt h2{text-align:center;margin:0 0 10px}
+#printArea{display:none}
+@media print{body.print-receipt .layout,body.print-receipt .modal-bg{display:none!important}body.print-receipt #printArea{display:block}body.print-receipt{background:#fff}}
+.toast{position:fixed;bottom:18px;left:18px;background:#111827;color:#fff;padding:10px 16px;border-radius:8px;z-index:2000}
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="side" id="nav"></nav>
+  <main id="main"><div class="card">در حال بارگذاری...</div></main>
+</div>
+<div id="printArea"></div>
+<script>
+'use strict';
+// ================= Utilities =================
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const pad = n => String(n).padStart(2, '0');
+const r2 = n => Math.round((+n + Number.EPSILON) * 100) / 100;
+const fmt = n => r2(n || 0).toLocaleString('en-US', {maximumFractionDigits: 2});
+const CUR = {AFN: 'افغانی', USD: 'دالر'};
+const CURS = ['AFN', 'USD'];
+const SRC = {solar: 'سولر', gov: 'برق دولتی'};
+const money = (n, c) => `<span dir="ltr">${fmt(n)}</span> ${CUR[c]}`;
+const toLatin = s => String(s ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').replace(/٬/g, ',');
+const byId = (arr, id) => arr.find(x => x.id === id);
+const sum = arr => arr.reduce((a, b) => a + (+b || 0), 0);
+const zero = () => ({AFN: 0, USD: 0});
+function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2500); }
+
+// ================= Dates (stored as Gregorian ISO yyyy-mm-dd) =================
+const DAY = 86400000;
+const isoToDays = iso => { const [y, m, d] = iso.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / DAY); };
+const daysToIso = n => new Date(n * DAY).toISOString().slice(0, 10);
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const addDays = (iso, n) => daysToIso(isoToDays(iso) + n);
+const jFmt = new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', {timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric'});
+const jCache = new Map();
+function g2j(iso) {
+  if (jCache.has(iso)) return jCache.get(iso);
+  const p = {};
+  for (const x of jFmt.formatToParts(new Date(isoToDays(iso) * DAY))) if (x.type === 'year' || x.type === 'month' || x.type === 'day') p[x.type] = parseInt(x.value, 10);
+  const r = {y: p.year, m: p.month, d: p.day}; jCache.set(iso, r); return r;
+}
+const cmpP = (a, b) => (a.y - b.y) || (a.m - b.m) || (a.d - b.d);
+function j2g(y, m, d) {
+  let n = isoToDays(`${y + 621}-03-21`) + (m <= 6 ? (m - 1) * 31 : 186 + (m - 7) * 30) + d - 1;
+  const t = {y, m, d};
+  for (let i = 0; i < 12; i++) {
+    const c = cmpP(g2j(daysToIso(n)), t);
+    if (c === 0) return daysToIso(n);
+    n -= Math.sign(c);
+  }
+  return null;
+}
+const cal = () => S.settings.calendar;
+const otherCal = () => cal() === 'jalali' ? 'gregorian' : 'jalali';
+function parts(iso, c = cal()) { if (c === 'jalali') return g2j(iso); const [y, m, d] = iso.split('-').map(Number); return {y, m, d}; }
+function monthLen(y, m, c = cal()) {
+  if (c === 'gregorian') return new Date(Date.UTC(y, m, 0)).getUTCDate();
+  if (m <= 6) return 31; if (m <= 11) return 30; return j2g(y, 12, 30) ? 30 : 29;
+}
+function fromParts(y, m, d, c = cal()) {
+  if (m < 1 || m > 12 || d < 1 || d > monthLen(y, m, c)) return null;
+  return c === 'jalali' ? j2g(y, m, d) : `${y}-${pad(m)}-${pad(d)}`;
+}
+function addMonths(p, k) { const m0 = p.m - 1 + k; return {y: p.y + Math.floor(m0 / 12), m: ((m0 % 12) + 12) % 12 + 1}; }
+const JM = ['حمل','ثور','جوزا','سرطان','اسد','سنبله','میزان','عقرب','قوس','جدی','دلو','حوت'];
+const GM = ['جنوری','فبروری','مارچ','اپریل','می','جون','جولای','اگست','سپتمبر','اکتوبر','نومبر','دسمبر'];
+const monthName = (y, m, c = cal()) => `${(c === 'jalali' ? JM : GM)[m - 1]} ${y}`;
+function fmtCal(iso, c = cal()) { const p = parts(iso, c); return `${p.y}/${pad(p.m)}/${pad(p.d)}`; }
+function fd(iso) { if (!iso) return '—'; return `${fmtCal(iso)} <small class="muted">(${fmtCal(iso, otherCal())})</small>`; }
+function fdText(iso) { return iso ? `${fmtCal(iso)} (${fmtCal(iso, otherCal())})` : '—'; }
+function parseDateInput(str) {
+  const s = toLatin(str).trim().replace(/[-.]/g, '/');
+  const m = s.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+  if (!m) return null;
+  return fromParts(+m[1], +m[2], +m[3]);
+}
+const calName = c => c === 'jalali' ? 'هجری شمسی' : 'میلادی';
+
+// ================= Storage (IndexedDB) =================
+const DB = {
+  db: null,
+  open() { return new Promise((res, rej) => { const r = indexedDB.open('rentManager', 1); r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('files'); }; r.onsuccess = () => { DB.db = r.result; res(); }; r.onerror = () => rej(r.error); }); },
+  req(store, mode, fn) { return new Promise((res, rej) => { const t = DB.db.transaction(store, mode); const q = fn(t.objectStore(store)); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); },
+  get: (s, k) => DB.req(s, 'readonly', o => o.get(k)),
+  put: (s, k, v) => DB.req(s, 'readwrite', o => o.put(v, k)),
+  del: (s, k) => DB.req(s, 'readwrite', o => o.delete(k)),
+  keys: s => DB.req(s, 'readonly', o => o.getAllKeys()),
+  clear: s => DB.req(s, 'readwrite', o => o.clear()),
+};
+let S;
+function defaultState() {
+  return {
+    v: 1, seq: {receipt: 0},
+    settings: {calendar: 'jalali'},
+    propTypes: [{id: 't_shop', name: 'دوکان', meters: 1}, {id: 't_hangar', name: 'هنگر', meters: 2}],
+    accounts: [{id: 'a_sarafi', name: 'صرافی'}, {id: 'a_p1', name: 'حساب شخصی ۱'}, {id: 'a_p2', name: 'حساب شخصی ۲'}],
+    expenseCats: [{id: 'c_clean', name: 'صفایی'}, {id: 'c_gov', name: 'برق دولتی'}, {id: 'c_bank', name: 'کمیشن بانک'}],
+    properties: [], tenants: [], contracts: [], bills: [], payments: [], expenses: [], meterEvents: []
+  };
+}
+async function save() { await DB.put('kv', 'state', S); }
+
+// ================= Modals & Forms =================
+const modals = [];
+function openModal(title, html, {wide} = {}) {
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal ${wide ? 'wide' : ''}"><div class="mh"><b>${title}</b><button class="x" type="button">×</button></div><div class="mb">${html}</div></div>`;
+  bg.querySelector('.x').onclick = () => closeModal(bg);
+  document.body.appendChild(bg); modals.push(bg); return bg;
+}
+function closeModal(el) { el = el || modals[modals.length - 1]; if (!el) return; el.remove(); const i = modals.indexOf(el); if (i >= 0) modals.splice(i, 1); }
+window.closeModal = closeModal;
+
+function fieldHtml(f) {
+  const req = f.required ? ' <span class="req">*</span>' : '';
+  const lab = f.label ? `<label>${f.label}${req}</label>` : '';
+  const hint = f.hint ? `<div class="hint">${f.hint}</div>` : '';
+  let inner = '';
+  const v = f.value ?? '';
+  switch (f.type) {
+    case 'html': return `<div class="f" data-f="${f.name}">${f.html}</div>`;
+    case 'select': inner = `<select name="${f.name}">${(f.options || []).map(([ov, ol]) => `<option value="${esc(ov)}" ${String(ov) === String(v) ? 'selected' : ''}>${esc(ol)}</option>`).join('')}</select>`; break;
+    case 'textarea': inner = `<textarea name="${f.name}" rows="3">${esc(v)}</textarea>`; break;
+    case 'date': inner = `<input name="${f.name}" data-date placeholder="${cal() === 'jalali' ? '1403/05/12' : '2024/08/02'}" value="${v ? fmtCal(v) : ''}"><div class="hint dh"></div>`; break;
+    case 'number': inner = `<input name="${f.name}" inputmode="decimal" dir="ltr" style="text-align:right" value="${esc(v)}">`; break;
+    default: inner = `<input name="${f.name}" type="${f.type || 'text'}" value="${esc(v)}" ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''}>`;
+  }
+  return `<div class="f" data-f="${f.name}">${lab}${inner}${hint}</div>`;
+}
+function readForm(form, fields) {
+  const v = {};
+  for (const f of fields) {
+    if (f.type === 'html') continue;
+    const el = form.elements[f.name]; if (!el) continue;
+    const raw = el.value;
+    if (f.type === 'number') { const s = toLatin(raw).replace(/,/g, '').trim(); v[f.name] = s === '' ? '' : (isFinite(+s) ? +s : NaN); }
+    else if (f.type === 'date') { v[f.name] = raw.trim() === '' ? '' : (parseDateInput(raw) || '__invalid'); }
+    else v[f.name] = raw.trim();
+  }
+  return v;
+}
+function updDateHint(inp) {
+  const h = inp.parentElement.querySelector('.dh'); if (!h) return;
+  if (!inp.value.trim()) { h.textContent = `فرمت: سال/ماه/روز (${calName(cal())})`; h.className = 'hint dh'; return; }
+  const iso = parseDateInput(inp.value);
+  if (!iso) { h.textContent = 'تاریخ نامعتبر'; h.className = 'hint dh debt'; return; }
+  const p = parts(iso);
+  h.className = 'hint dh';
+  h.textContent = `${p.d} ${monthName(p.y, p.m)} — ${calName(otherCal())}: ${fmtCal(iso, otherCal())}`;
+}
+function openForm({title, fields, submitText = 'ثبت', onSubmit, onChange, wide}) {
+  const html = `<form class="form" novalidate>${fields.map(fieldHtml).join('')}<div class="err"></div><div class="actions"><button class="btn primary" type="submit">${submitText}</button><button class="btn" type="button" data-cancel>لغو</button></div></form>`;
+  const box = openModal(title, html, {wide});
+  const form = box.querySelector('form');
+  form.querySelector('[data-cancel]').onclick = () => closeModal(box);
+  const err = m => { form.querySelector('.err').textContent = m; };
+  const visible = (f, v) => !f.show || f.show(v);
+  const update = () => {
+    const v = readForm(form, fields);
+    fields.forEach(f => { if (f.show) form.querySelector(`[data-f="${f.name}"]`).style.display = f.show(v) ? '' : 'none'; });
+    form.querySelectorAll('input[data-date]').forEach(updDateHint);
+    if (onChange) onChange(v, form);
+  };
+  form.addEventListener('input', update); form.addEventListener('change', update); update();
+  form.onsubmit = async e => {
+    e.preventDefault(); err('');
+    const v = readForm(form, fields);
+    for (const f of fields) {
+      if (f.type === 'html' || !visible(f, v)) continue;
+      const x = v[f.name];
+      if (x === '__invalid') return err(`«${f.label}»: تاریخ نامعتبر است`);
+      if (f.type === 'number' && Number.isNaN(x)) return err(`«${f.label}»: عدد نامعتبر است`);
+      if (f.required && (x === '' || x == null)) return err(`«${f.label}» الزامی است`);
+    }
+    try {
+      const r = await onSubmit(v, form);
+      if (typeof r === 'string') return err(r);
+      closeModal(box); await save(); route();
+      if (typeof r === 'function') r();
+    } catch (ex) { console.error(ex); err(ex.message); }
+  };
+  const first = form.querySelector('input,select,textarea'); if (first) setTimeout(() => first.focus(), 50);
+  return box;
+}
+
+// ================= Domain logic =================
+const conv = (a, from, to, fx) => from === to ? a : (from === 'USD' ? a * fx : a / fx);
+const tenantOf = c => byId(S.tenants, c.tenantId) || {name: '؟'};
+const propOf = c => byId(S.properties, c.propertyId) || {code: '؟', meters: []};
+const contractLabel = c => `${tenantOf(c).name} — ${propOf(c).code}`;
+const isActive = (c, on = todayIso()) => c.start <= on && (!c.end || c.end >= on);
+const typeOf = p => byId(S.propTypes, p.typeId) || {name: '؟', meters: 0};
+function rateAt(c, iso) { const rs = [...c.rates].sort((a, b) => a.from.localeCompare(b.from)); let r = rs[0]; for (const x of rs) if (x.from <= iso) r = x; return r ? r.rate : 0; }
+function allMeters() { const out = []; S.properties.forEach(p => p.meters.forEach(m => out.push({...m, property: p}))); return out; }
+function meterById(id) { for (const p of S.properties) { const m = p.meters.find(x => x.id === id); if (m) return {m, p}; } return {}; }
+
+// Rent periods charged up to `upto` (inclusive). Each period becomes debt on its first day.
+function rentPeriods(c, upto = todayIso()) {
+  const cl = c.calendar || 'jalali', s = parts(c.start, cl), out = [];
+  const lim = c.end && c.end < upto ? c.end : upto;
+  const endPlus = c.end ? isoToDays(c.end) + 1 : Infinity;
+  const cand = [];
+  let base, anchor;
+  if (c.method === 'B' && s.d !== 1) {
+    const nx = addMonths(s, 1), ml = monthLen(s.y, s.m, cl);
+    cand.push({from: c.start, to: fromParts(nx.y, nx.m, 1, cl), full: ml, first: true});
+    base = nx; anchor = 1;
+  } else { base = {y: s.y, m: s.m}; anchor = s.d; }
+  const at = (p) => fromParts(p.y, p.m, Math.min(anchor, monthLen(p.y, p.m, cl)), cl);
+  for (let i = 0; i < 1200; i++) {
+    const a = addMonths(base, i), b = addMonths(base, i + 1);
+    const from = at(a), to = at(b);
+    cand.push({from, to, full: isoToDays(to) - isoToDays(from)});
+    if (from > lim) break;
+  }
+  for (const p of cand) {
+    if (p.from > lim) break;
+    const days = Math.min(isoToDays(p.to), endPlus) - isoToDays(p.from);
+    const factor = Math.min(1, days / p.full);
+    out.push({from: p.from, toIncl: addDays(p.to, -1), amount: r2(c.rent * factor), partial: factor < 0.9999, days});
+  }
+  return out;
+}
+function nextPeriodStart(c) {
+  if (c.end && c.end <= todayIso()) return null;
+  const all = rentPeriods(c, addDays(todayIso(), 70));
+  const n = all.find(p => p.from > todayIso());
+  return n && (!c.end || n.from <= c.end) ? n : null;
+}
+function contractFin(c) {
+  const rentCharged = r2(sum(rentPeriods(c).map(p => p.amount)));
+  const elecCharged = r2(sum(S.bills.filter(b => b.contractId === c.id).map(b => b.total)));
+  let rentPaid = 0, elecPaid = 0;
+  S.payments.filter(p => p.contractId === c.id).forEach(p => {
+    rentPaid += conv(p.rentPart, p.currency, c.currency, p.fx);
+    elecPaid += conv(p.elecPart, p.currency, c.currency, p.fx);
+  });
+  const rb = r2(rentCharged - rentPaid), eb = r2(elecCharged - elecPaid);
+  return {currency: c.currency, rentCharged, elecCharged, rentPaid: r2(rentPaid), elecPaid: r2(elecPaid),
+    rentDebt: Math.max(0, rb), elecDebt: Math.max(0, eb), rentCredit: Math.max(0, -rb), elecCredit: Math.max(0, -eb)};
+}
+function finByCur(contracts) {
+  const t = {}; CURS.forEach(k => t[k] = {rentDebt: 0, elecDebt: 0, rentCredit: 0, elecCredit: 0, any: false});
+  contracts.forEach(c => { const f = contractFin(c), x = t[c.currency]; x.any = true; ['rentDebt', 'elecDebt', 'rentCredit', 'elecCredit'].forEach(k => x[k] = r2(x[k] + f[k])); });
+  return t;
+}
+function finCell(t) {
+  const lines = CURS.filter(k => t[k].any).map(k => {
+    const x = t[k], tot = r2(x.rentDebt + x.elecDebt), cr = r2(x.rentCredit + x.elecCredit);
+    let s = tot > 0 ? `<span class="debt">${money(tot, k)}</span> <small class="muted">(کرایه ${fmt(x.rentDebt)}، برق ${fmt(x.elecDebt)})</small>` : `<span class="ok">بی‌بدهی</span>`;
+    if (cr > 0) s += ` <small class="ok">پیش‌پرداخت ${money(cr, k)}</small>`;
+    return `<div>${s}</div>`;
+  });
+  return lines.join('') || '<span class="muted">—</span>';
+}
+function finStats(t) {
+  const out = CURS.filter(k => t[k].any).map(k => {
+    const x = t[k];
+    return `<div class="stat"><div class="l">بدهی کرایه (${CUR[k]})</div><div class="v ${x.rentDebt > 0 ? 'debt' : ''}">${money(x.rentDebt, k)}</div></div>
+      <div class="stat"><div class="l">بدهی برق (${CUR[k]})</div><div class="v ${x.elecDebt > 0 ? 'debt' : ''}">${money(x.elecDebt, k)}</div></div>
+      <div class="stat"><div class="l">جمع بدهی (${CUR[k]})</div><div class="v ${x.rentDebt + x.elecDebt > 0 ? 'debt' : ''}">${money(x.rentDebt + x.elecDebt, k)}</div></div>
+      <div class="stat"><div class="l">پیش‌پرداخت / اعتبار (${CUR[k]})</div><div class="v ok">${money(x.rentCredit + x.elecCredit, k)}</div>${x.elecCredit > 0 ? `<small class="muted">کرایه ${fmt(x.rentCredit)}، برق ${fmt(x.elecCredit)}</small>` : ''}</div>`;
+  }).join('');
+  return out ? `<div class="grid">${out}</div>` : '<div class="muted">قراردادی ثبت نشده است.</div>';
+}
+
+// Meter timeline: initial reading, bill readings, replacements (chronological)
+function meterTimeline(meterId) {
+  const {m} = meterById(meterId); if (!m) return [];
+  const ev = [{date: m.initialDate, ts: 0, kind: 'init', value: m.initial}];
+  S.bills.forEach(b => b.lines.forEach(l => { if (l.meterId === meterId) ev.push({date: b.date, ts: b.ts, kind: 'bill', value: l.cur, bill: b, line: l}); }));
+  S.meterEvents.filter(e => e.meterId === meterId).forEach(e => ev.push({date: e.date, ts: e.ts, kind: 'replace', ev: e}));
+  return ev.sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts);
+}
+function meterState(meterId) {
+  let prev = null, reps = [];
+  for (const e of meterTimeline(meterId)) { if (e.kind === 'replace') reps.push(e.ev); else { prev = e; reps = []; } }
+  const last = reps.length ? reps[reps.length - 1] : null;
+  return {prev, reps, baseline: last ? last.newStart : prev.value, lastDate: last && last.date > prev.date ? last.date : prev.date};
+}
+function consumptionFrom(st, cur) {
+  let start = st.prev.value, tot = 0;
+  for (const r of st.reps) { tot += r.oldFinal - start; start = r.newStart; }
+  return r2(tot + cur - start);
+}
+function accountLedger(accId) {
+  const rows = [];
+  S.payments.filter(p => p.accountId === accId).forEach(p => { const c = byId(S.contracts, p.contractId); rows.push({date: p.date, ts: p.ts, cur: p.currency, amt: p.amount, desc: `دریافتی از ${esc(p.payer)}${c ? ' — ' + esc(propOf(c).code) : ''}`}); });
+  S.expenses.filter(e => e.accountId === accId).forEach(e => rows.push({date: e.date, ts: e.ts, cur: e.currency, amt: -e.amount, desc: `هزینه: ${esc((byId(S.expenseCats, e.catId) || {}).name)}${e.note ? ' — ' + esc(e.note) : ''}`}));
+  rows.sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts);
+  const bal = zero(); rows.forEach(r => { bal[r.cur] = r2(bal[r.cur] + r.amt); r.bal = bal[r.cur]; });
+  return {rows, bal};
+}
+const accountBalance = id => accountLedger(id).bal;
+const propertyOpts = () => S.properties.map(p => [p.id, `${p.code} (${typeOf(p).name})`]);
+const accountOpts = () => S.accounts.map(a => [a.id, a.name]);
+const curOpts = () => CURS.map(k => [k, CUR[k]]);
+const contractOpts = () => [...S.contracts].sort((a, b) => (isActive(b) - isActive(a)) || b.start.localeCompare(a.start)).map(c => [c.id, `${contractLabel(c)} (${CUR[c.currency]})${isActive(c) ? '' : ' — غیرفعال'}`]);
+
+// ================= Router =================
+const NAV = [['dashboard', 'داشبورد'], ['properties', 'ملک‌ها'], ['tenants', 'مستأجرها'], ['contracts', 'قراردادها'], ['bills', 'بل برق'], ['payments', 'دریافتی‌ها'], ['expenses', 'هزینه‌ها'], ['accounts', 'حساب‌ها'], ['reports', 'گزارش‌ها'], ['settings', 'تنظیمات']];
+const PAGES = {};
+const AFTER = [];
+function route() {
+  const [page, id] = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');
+  const fn = PAGES[page] || PAGES.dashboard;
+  const navKey = {property: 'properties', tenant: 'tenants', contract: 'contracts', account: 'accounts'}[page] || page;
+  $('#nav').innerHTML = `<div class="brand">مدیریت کرایه</div>` + NAV.map(([k, l]) => `<a href="#/${k}" class="${k === navKey ? 'on' : ''}">${l}</a>`).join('');
+  AFTER.length = 0;
+  try { $('#main').innerHTML = fn(id); } catch (e) { console.error(e); $('#main').innerHTML = `<div class="card debt">خطا: ${esc(e.message)}</div>`; }
+  AFTER.forEach(f => f());
+}
+window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });
+
+// ================= Pages =================
+PAGES.dashboard = () => {
+  const t = finByCur(S.contracts);
+  const active = S.contracts.filter(c => isActive(c));
+  const vacant = S.properties.filter(p => !active.some(c => c.propertyId === p.id));
+  const accs = S.accounts.map(a => { const b = accountBalance(a.id); return `<tr><td><a href="#/account/${a.id}">${esc(a.name)}</a></td><td>${money(b.AFN, 'AFN')}</td><td>${money(b.USD, 'USD')}</td></tr>`; }).join('');
+  const recent = [...S.payments].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts).slice(0, 6);
+  return `<div class="head"><h2>داشبورد</h2><div class="btns">
+    <button class="btn primary" onclick="paymentForm()">+ دریافتی</button><button class="btn" onclick="billPick()">+ بل برق</button><button class="btn" onclick="expenseForm()">+ هزینه</button></div></div>
+  <div class="card"><div class="grid">
+    <div class="stat"><div class="l">ملک‌ها</div><div class="v">${S.properties.length}</div></div>
+    <div class="stat"><div class="l">قراردادهای فعال</div><div class="v">${active.length}</div></div>
+    <div class="stat"><div class="l">ملک‌های خالی</div><div class="v">${vacant.length}</div><small class="muted">${vacant.map(p => esc(p.code)).join('، ')}</small></div>
+  </div></div>
+  <div class="card"><h3>وضعیت بدهی‌ها (کل)</h3>${finStats(t)}</div>
+  <div class="card tw"><h3>موجودی حساب‌ها</h3><table><tr><th>حساب</th><th>افغانی</th><th>دالر</th></tr>${accs}</table></div>
+  <div class="card tw"><h3>آخرین دریافتی‌ها <a class="btn sm" href="#/payments">همه</a></h3>${paymentsTable(recent)}</div>`;
+};
+
+// ---------- Properties ----------
+PAGES.properties = () => {
+  const rows = S.properties.map(p => {
+    const cs = S.contracts.filter(c => c.propertyId === p.id), cur = cs.find(c => isActive(c));
+    return `<tr><td><a href="#/property/${p.id}"><b>${esc(p.code)}</b></a></td><td>${esc(typeOf(p).name)}</td><td>${esc(p.address)}</td><td>${p.area ? fmt(p.area) + ' م²' : '—'}</td>
+      <td>${cur ? `<a href="#/tenant/${cur.tenantId}">${esc(tenantOf(cur).name)}</a>` : '<span class="tag off">خالی</span>'}</td><td>${finCell(finByCur(cs))}</td></tr>`;
+  }).join('');
+  return `<div class="head"><h2>ملک‌ها</h2><button class="btn primary" onclick="propertyForm()">+ ملک جدید</button></div>
+  <div class="card tw"><table><tr><th>اسم/کد</th><th>نوع</th><th>آدرس</th><th>متراژ</th><th>مستأجر فعلی</th><th>بدهی</th></tr>${rows || '<tr><td colspan="6" class="muted">هنوز ملکی ثبت نشده.</td></tr>'}</table></div>`;
+};
+window.propertyForm = (id) => {
+  const p = id ? byId(S.properties, id) : null;
+  const maxM = Math.max(1, ...S.propTypes.map(t => t.meters));
+  const nM = v => (byId(S.propTypes, v.typeId) || {meters: 0}).meters;
+  const fields = [
+    {name: 'code', label: 'اسم یا کد ملک', required: true, value: p?.code},
+    {name: 'typeId', label: 'نوع ملک', type: 'select', options: S.propTypes.map(t => [t.id, `${t.name} (${t.meters} متر برق)`]), value: p?.typeId, required: true},
+    {name: 'address', label: 'آدرس', value: p?.address},
+    {name: 'area', label: 'متراژ (متر مربع)', type: 'number', value: p?.area},
+    {name: 'note', label: 'توضیحات', type: 'textarea', value: p?.note},
+  ];
+  if (!p) {
+    fields.push({name: 'mdate', label: 'تاریخ قرائت اولیه مترها', type: 'date', value: todayIso(), required: true, show: v => nM(v) > 0});
+    for (let i = 1; i <= maxM; i++) {
+      fields.push({name: `mh${i}`, type: 'html', html: `<b>متر ${i}</b>`, show: v => nM(v) >= i});
+      fields.push({name: `mi${i}`, label: `عدد اولیه متر ${i}`, type: 'number', required: true, show: v => nM(v) >= i});
+      fields.push({name: `ms${i}`, label: `منبع برق متر ${i}`, type: 'select', options: Object.entries(SRC), show: v => nM(v) >= i});
+    }
+  }
+  openForm({title: p ? 'ویرایش ملک' : 'ملک جدید', fields, onSubmit: v => {
+    if (S.properties.some(x => x.code === v.code && x.id !== id)) return 'این اسم/کد قبلاً ثبت شده است';
+    if (p) { Object.assign(p, {code: v.code, typeId: v.typeId, address: v.address, area: v.area, note: v.note}); return; }
+    const meters = [];
+    for (let i = 1; i <= nM(v); i++) meters.push({id: uid(), name: `متر ${i}`, source: v[`ms${i}`], initial: v[`mi${i}`], initialDate: v.mdate});
+    const np = {id: uid(), code: v.code, typeId: v.typeId, address: v.address, area: v.area, note: v.note, meters, docs: [], lat: null, lng: null, locNote: ''};
+    S.properties.push(np);
+    return () => { location.hash = '#/property/' + np.id; };
+  }});
+};
+window.deleteProperty = async id => {
+  if (S.contracts.some(c => c.propertyId === id)) return alert('این ملک قرارداد دارد و حذف نمی‌شود.');
+  if (!confirm('ملک حذف شود؟')) return;
+  const p = byId(S.properties, id);
+  for (const d of p.docs) await DB.del('files', d.id);
+  S.meterEvents = S.meterEvents.filter(e => !p.meters.some(m => m.id === e.meterId));
+  S.properties = S.properties.filter(x => x.id !== id); await save(); location.hash = '#/properties';
+};
+PAGES.property = id => {
+  const p = byId(S.properties, id); if (!p) return '<div class="card">ملک پیدا نشد.</div>';
+  const cs = S.contracts.filter(c => c.propertyId === id).sort((a, b) => b.start.localeCompare(a.start));
+  const cur = cs.find(c => isActive(c));
+  const meters = p.meters.map(m => {
+    const st = meterState(m.id);
+    return `<tr><td><b>${esc(m.name)}</b></td><td><span class="tag">${SRC[m.source]}</span></td><td>${fmt(m.initial)} <small class="muted">${fd(m.initialDate)}</small></td>
+      <td>${fmt(st.baseline)} <small class="muted">${fd(st.lastDate)}</small></td>
+      <td class="btns"><button class="btn sm" onclick="meterHistory('${m.id}')">تاریخچه قرائت‌ها</button><button class="btn sm" onclick="meterReplaceForm('${m.id}')">تعویض متر</button><button class="btn sm" onclick="meterForm('${p.id}','${m.id}')">ویرایش</button></td></tr>`;
+  }).join('');
+  const hist = cs.map(c => `<tr><td><a href="#/tenant/${c.tenantId}">${esc(tenantOf(c).name)}</a></td><td>${fd(c.start)}</td><td>${fd(c.end)}</td><td>${money(c.rent, c.currency)}</td><td>${isActive(c) ? '<span class="tag">فعال</span>' : '<span class="tag off">' + (c.start > todayIso() ? 'آینده' : 'ختم شده') + '</span>'}</td><td><a class="btn sm" href="#/contract/${c.id}">جزئیات</a></td></tr>`).join('');
+  AFTER.push(() => { renderDocs(p); renderMiniMap(p); });
+  return `<div class="head"><h2>${esc(p.code)} <span class="tag">${esc(typeOf(p).name)}</span></h2><div class="btns">
+    <button class="btn" onclick="propertyForm('${p.id}')">ویرایش</button><button class="btn danger" onclick="deleteProperty('${p.id}')">حذف</button></div></div>
+  <div class="card"><div class="kv"><div>آدرس</div><div>${esc(p.address) || '—'}</div><div>متراژ</div><div>${p.area ? fmt(p.area) + ' متر مربع' : '—'}</div>
+    <div>مستأجر فعلی</div><div>${cur ? `<a href="#/tenant/${cur.tenantId}">${esc(tenantOf(cur).name)}</a> — ${esc(tenantOf(cur).phone)} — <a href="#/contract/${cur.id}">قرارداد</a>` : '<span class="tag off">خالی</span>'}</div>
+    ${p.note ? `<div>توضیحات</div><div>${esc(p.note)}</div>` : ''}</div></div>
+  <div class="card"><h3>خلاصه وضعیت مالی (همه مستأجرهای این ملک)</h3>${finStats(finByCur(cs))}</div>
+  <div class="card tw"><h3>مستأجر فعلی و تاریخچه مستأجرها <button class="btn sm primary" onclick="contractForm(null,'${p.id}')">+ قرارداد جدید</button></h3>
+    <table><tr><th>مستأجر</th><th>شروع</th><th>ختم</th><th>کرایه</th><th>وضعیت</th><th></th></tr>${hist || '<tr><td colspan="6" class="muted">قراردادی ثبت نشده.</td></tr>'}</table></div>
+  <div class="card tw"><h3>مترهای برق <span class="btns">${cur ? `<button class="btn sm primary" onclick="billForm('${cur.id}')">+ بل برق</button>` : ''}<button class="btn sm" onclick="meterForm('${p.id}')">+ افزودن متر</button></span></h3>
+    <table><tr><th>متر</th><th>منبع</th><th>عدد اولیه</th><th>آخرین عدد</th><th></th></tr>${meters || '<tr><td colspan="5" class="muted">متری ثبت نشده.</td></tr>'}</table></div>
+  <div class="card"><h3>موقعیت روی نقشه <button class="btn sm" onclick="locationForm('${p.id}')">تعیین / ویرایش موقعیت</button></h3>
+    ${p.lat != null ? `<div id="miniMap" class="map"></div><div class="hint" dir="ltr" style="text-align:right">${p.lat.toFixed(6)}, ${p.lng.toFixed(6)} — <a target="_blank" href="https://www.google.com/maps?q=${p.lat},${p.lng}">باز کردن در Google Maps</a></div>` : '<div class="muted">موقعیت ثبت نشده.</div>'}
+    ${p.locNote ? `<p>${esc(p.locNote)}</p>` : ''}</div>
+  <div class="card"><h3>سند و اسناد <label class="btn sm primary">+ آپلود فایل<input type="file" multiple accept="image/*,application/pdf" style="display:none" onchange="uploadDocs('${p.id}',this.files)"></label></h3><div class="docs" id="docs"></div></div>`;
+};
+window.meterForm = (pid, mid) => {
+  const p = byId(S.properties, pid), m = mid ? p.meters.find(x => x.id === mid) : null;
+  const used = m && meterTimeline(m.id).length > 1;
+  const fields = [
+    {name: 'name', label: 'اسم متر', required: true, value: m?.name || `متر ${p.meters.length + 1}`},
+    {name: 'source', label: 'منبع برق', type: 'select', options: Object.entries(SRC), value: m?.source},
+  ];
+  if (!used) fields.push({name: 'initial', label: 'عدد اولیه', type: 'number', required: true, value: m?.initial}, {name: 'initialDate', label: 'تاریخ قرائت اولیه', type: 'date', required: true, value: m?.initialDate || todayIso()});
+  else fields.push({name: 'h', type: 'html', html: '<div class="hint">عدد اولیه این متر به دلیل داشتن قرائت قابل تغییر نیست. تغییر منبع برق روی بل‌های قبلی اثر ندارد.</div>'});
+  openForm({title: m ? 'ویرایش متر' : 'افزودن متر', fields, onSubmit: v => {
+    if (m) { m.name = v.name; m.source = v.source; if (!used) { m.initial = v.initial; m.initialDate = v.initialDate; } }
+    else p.meters.push({id: uid(), name: v.name, source: v.source, initial: v.initial, initialDate: v.initialDate});
+  }});
+};
+window.meterReplaceForm = mid => {
+  const {m} = meterById(mid), st = meterState(mid);
+  openForm({title: `تعویض ${esc(m.name)}`, fields: [
+    {name: 'i', type: 'html', html: `<div class="meterbox">آخرین عدد ثبت‌شده: <b>${fmt(st.baseline)}</b> در ${fd(st.lastDate)}</div>`},
+    {name: 'date', label: 'تاریخ تعویض', type: 'date', required: true, value: todayIso()},
+    {name: 'oldFinal', label: 'عدد آخر متر قدیمی (هنگام باز کردن)', type: 'number', required: true},
+    {name: 'newStart', label: 'عدد اولیه متر جدید', type: 'number', required: true, value: 0},
+    {name: 'note', label: 'توضیح'},
+  ], onSubmit: v => {
+    if (v.date < st.lastDate) return 'تاریخ تعویض نباید قبل از آخرین قرائت باشد';
+    if (v.oldFinal < st.baseline) return `عدد آخر متر قدیمی نباید از ${fmt(st.baseline)} کمتر باشد`;
+    S.meterEvents.push({id: uid(), ts: Date.now(), meterId: mid, date: v.date, oldFinal: v.oldFinal, newStart: v.newStart, note: v.note});
+  }});
+};
+window.meterHistory = mid => {
+  const {m} = meterById(mid), tl = meterTimeline(mid);
+  const last = tl[tl.length - 1];
+  const rows = tl.map(e => {
+    if (e.kind === 'init') return `<tr><td>${fd(e.date)}</td><td>عدد اولیه</td><td>${fmt(e.value)}</td><td>—</td><td></td></tr>`;
+    if (e.kind === 'bill') { const c = byId(S.contracts, e.bill.contractId); return `<tr><td>${fd(e.date)}</td><td>قرائت بل — ${c ? esc(tenantOf(c).name) : ''}</td><td>${fmt(e.line.prev)} ← ${fmt(e.line.cur)}</td><td>${fmt(e.line.consumption)} kWh × ${fmt(e.bill.rate)} = ${money(e.line.amount, e.bill.currency)}</td><td></td></tr>`; }
+    return `<tr><td>${fd(e.date)}</td><td class="warn">تعویض متر ${e.ev.note ? '— ' + esc(e.ev.note) : ''}</td><td>آخر قدیمی: ${fmt(e.ev.oldFinal)} / شروع جدید: ${fmt(e.ev.newStart)}</td><td>—</td><td>${e === last ? `<button class="btn sm danger" onclick="delMeterEvent('${e.ev.id}')">حذف</button>` : ''}</td></tr>`;
+  }).join('');
+  openModal(`تاریخچه قرائت‌های ${esc(m.name)} (${SRC[m.source]})`, `<div class="tw"><table><tr><th>تاریخ</th><th>نوع</th><th>عدد</th><th>مصرف / مبلغ</th><th></th></tr>${rows}</table></div>`, {wide: true});
+};
+window.delMeterEvent = async id => { if (!confirm('ثبت تعویض متر حذف شود؟')) return; S.meterEvents = S.meterEvents.filter(e => e.id !== id); await save(); closeModal(); route(); };
+
+// documents
+window.uploadDocs = async (pid, files) => {
+  const p = byId(S.properties, pid);
+  for (const f of files) { const id = uid(); await DB.put('files', id, {name: f.name, type: f.type, blob: f}); p.docs.push({id, name: f.name, type: f.type}); }
+  await save(); route(); toast('فایل‌ها ذخیره شدند');
+};
+const urls = [];
+async function renderDocs(p) {
+  const box = $('#docs'); if (!box) return;
+  urls.splice(0).forEach(u => URL.revokeObjectURL(u));
+  if (!p.docs.length) { box.innerHTML = '<div class="muted">فایلی آپلود نشده.</div>'; return; }
+  const html = [];
+  for (const d of p.docs) {
+    const rec = await DB.get('files', d.id); if (!rec) continue;
+    const u = URL.createObjectURL(rec.blob); urls.push(u);
+    const isImg = (d.type || '').startsWith('image/');
+    html.push(`<div class="doc">${isImg ? `<a href="${u}" target="_blank"><img src="${u}"></a>` : `<a href="${u}" target="_blank" style="text-decoration:none"><div class="pdf">PDF</div></a>`}<div>${esc(d.name)}</div>
+      <div class="btns" style="justify-content:center;margin-top:4px"><a class="btn sm" href="${u}" download="${esc(d.name)}">دانلود</a><button class="btn sm danger" onclick="delDoc('${p.id}','${d.id}')">حذف</button></div></div>`);
+  }
+  box.innerHTML = html.join('');
+}
+window.delDoc = async (pid, did) => { if (!confirm('فایل حذف شود؟')) return; const p = byId(S.properties, pid); p.docs = p.docs.filter(d => d.id !== did); await DB.del('files', did); await save(); route(); };
+
+// map
+const hasLeaflet = () => typeof window.L !== 'undefined';
+function renderMiniMap(p) {
+  const el = $('#miniMap'); if (!el) return;
+  if (!hasLeaflet()) { el.innerHTML = '<div class="muted" style="padding:10px">نقشه بدون انترنت نمایش داده نمی‌شود.</div>'; el.style.height = 'auto'; return; }
+  const map = L.map(el).setView([p.lat, p.lng], 16);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(map);
+  L.marker([p.lat, p.lng]).addTo(map);
+}
+window.locationForm = pid => {
+  const p = byId(S.properties, pid);
+  const box = openForm({title: 'موقعیت ملک', wide: true, fields: [
+    {name: 'm', type: 'html', html: `<div id="pickMap" class="map"></div><div class="hint">روی نقشه کلیک کنید تا موقعیت انتخاب شود. <button type="button" class="btn sm" id="geoBtn">موقعیت فعلی من</button></div>`},
+    {name: 'lat', label: 'عرض جغرافیایی (Latitude)', type: 'number', value: p.lat ?? ''},
+    {name: 'lng', label: 'طول جغرافیایی (Longitude)', type: 'number', value: p.lng ?? ''},
+    {name: 'locNote', label: 'توضیحات موقعیت', type: 'textarea', value: p.locNote},
+  ], onSubmit: v => {
+    if ((v.lat === '') !== (v.lng === '')) return 'هر دو عدد طول و عرض را وارد کنید';
+    p.lat = v.lat === '' ? null : v.lat; p.lng = v.lng === '' ? null : v.lng; p.locNote = v.locNote;
+  }});
+  const f = box.querySelector('form');
+  const setLL = (la, ln) => { f.elements.lat.value = la.toFixed(6); f.elements.lng.value = ln.toFixed(6); };
+  let map, mk;
+  const place = (la, ln) => { if (!map) return; if (mk) mk.setLatLng([la, ln]); else mk = L.marker([la, ln]).addTo(map); };
+  if (hasLeaflet()) {
+    const c = p.lat != null ? [p.lat, p.lng] : [34.5553, 69.2075];
+    map = L.map($('#pickMap', box)).setView(c, p.lat != null ? 16 : 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(map);
+    if (p.lat != null) place(p.lat, p.lng);
+    map.on('click', e => { setLL(e.latlng.lat, e.latlng.lng); place(e.latlng.lat, e.latlng.lng); });
+    setTimeout(() => map.invalidateSize(), 150);
+  } else $('#pickMap', box).outerHTML = '<div class="muted">نقشه بدون انترنت بارگذاری نمی‌شود؛ می‌توانید اعداد موقعیت را دستی وارد کنید.</div>';
+  const gb = $('#geoBtn', box);
+  if (gb) gb.onclick = () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(pos => { setLL(pos.coords.latitude, pos.coords.longitude); place(pos.coords.latitude, pos.coords.longitude); if (map) map.setView([pos.coords.latitude, pos.coords.longitude], 17); }, () => alert('دسترسی به موقعیت ممکن نشد')) : alert('پشتیبانی نمی‌شود');
+};
+
+// ---------- Tenants ----------
+PAGES.tenants = () => {
+  const rows = S.tenants.map(t => {
+    const cs = S.contracts.filter(c => c.tenantId === t.id), act = cs.filter(c => isActive(c));
+    return `<tr><td><a href="#/tenant/${t.id}"><b>${esc(t.name)}</b></a></td><td dir="ltr" style="text-align:right">${esc(t.phone)}</td><td>${act.map(c => esc(propOf(c).code)).join('، ') || '<span class="muted">—</span>'}</td><td>${finCell(finByCur(cs))}</td></tr>`;
+  }).join('');
+  return `<div class="head"><h2>مستأجرها</h2><button class="btn primary" onclick="tenantForm()">+ مستأجر جدید</button></div>
+  <div class="card tw"><table><tr><th>اسم</th><th>موبایل</th><th>ملک‌های فعلی</th><th>بدهی (کرایه + برق)</th></tr>${rows || '<tr><td colspan="4" class="muted">مستأجری ثبت نشده.</td></tr>'}</table></div>`;
+};
+window.tenantForm = (id, then) => {
+  const t = id ? byId(S.tenants, id) : null;
+  openForm({title: t ? 'ویرایش مستأجر' : 'مستأجر جدید', fields: [
+    {name: 'name', label: 'اسم', required: true, value: t?.name},
+    {name: 'phone', label: 'شماره موبایل', type: 'tel', required: true, value: t?.phone},
+    {name: 'h', type: 'html', html: '<div class="hint">نمبر جواز، یا اسم و شماره ضامن (یکی از این دو اجباری است)</div>'},
+    {name: 'license', label: 'نمبر جواز', value: t?.license},
+    {name: 'gName', label: 'اسم ضامن', value: t?.gName},
+    {name: 'gPhone', label: 'شماره ضامن', type: 'tel', value: t?.gPhone},
+    {name: 'note', label: 'توضیحات', type: 'textarea', value: t?.note},
+  ], onSubmit: v => {
+    v.phone = toLatin(v.phone); v.gPhone = toLatin(v.gPhone);
+    if (!v.license && !(v.gName && v.gPhone)) return 'نمبر جواز، یا اسم و شماره ضامن را وارد کنید';
+    if (t) { Object.assign(t, v); delete t.h; return; }
+    const nt = {id: uid(), name: v.name, phone: v.phone, license: v.license, gName: v.gName, gPhone: v.gPhone, note: v.note};
+    S.tenants.push(nt);
+    return then ? () => then(nt.id) : undefined;
+  }});
+};
+window.deleteTenant = async id => {
+  if (S.contracts.some(c => c.tenantId === id)) return alert('این مستأجر قرارداد دارد و حذف نمی‌شود.');
+  if (!confirm('مستأجر حذف شود؟')) return;
+  S.tenants = S.tenants.filter(x => x.id !== id); await save(); location.hash = '#/tenants';
+};
+PAGES.tenant = id => {
+  const t = byId(S.tenants, id); if (!t) return '<div class="card">مستأجر پیدا نشد.</div>';
+  const cs = S.contracts.filter(c => c.tenantId === id).sort((a, b) => b.start.localeCompare(a.start));
+  const rows = cs.map(c => { const f = contractFin(c); return `<tr><td><a href="#/property/${c.propertyId}">${esc(propOf(c).code)}</a></td><td>${fd(c.start)}</td><td>${fd(c.end)}</td><td>${money(c.rent, c.currency)}</td><td class="${f.rentDebt > 0 ? 'debt' : ''}">${fmt(f.rentDebt)}</td><td class="${f.elecDebt > 0 ? 'debt' : ''}">${fmt(f.elecDebt)}</td><td class="ok">${fmt(f.rentCredit + f.elecCredit)}</td><td><a class="btn sm" href="#/contract/${c.id}">جزئیات</a></td></tr>`; }).join('');
+  const pays = S.payments.filter(p => cs.some(c => c.id === p.contractId)).sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  return `<div class="head"><h2>${esc(t.name)}</h2><div class="btns"><button class="btn primary" onclick="contractForm('${t.id}')">+ قرارداد</button><button class="btn" onclick="tenantForm('${t.id}')">ویرایش</button><button class="btn danger" onclick="deleteTenant('${t.id}')">حذف</button></div></div>
+  <div class="card"><div class="kv"><div>موبایل</div><div dir="ltr" style="text-align:right">${esc(t.phone)}</div><div>نمبر جواز</div><div>${esc(t.license) || '—'}</div><div>ضامن</div><div>${t.gName ? esc(t.gName) + ' — ' + esc(t.gPhone) : '—'}</div>${t.note ? `<div>توضیحات</div><div>${esc(t.note)}</div>` : ''}</div></div>
+  <div class="card"><h3>بدهی‌ها (به تفکیک واحد پول)</h3>${finStats(finByCur(cs))}</div>
+  <div class="card tw"><h3>قراردادها</h3><table><tr><th>ملک</th><th>شروع</th><th>ختم</th><th>کرایه</th><th>بدهی کرایه</th><th>بدهی برق</th><th>پیش‌پرداخت</th><th></th></tr>${rows || '<tr><td colspan="8" class="muted">قراردادی ندارد.</td></tr>'}</table></div>
+  <div class="card tw"><h3>دریافتی‌ها</h3>${paymentsTable(pays)}</div>`;
+};
+
+// ---------- Contracts ----------
+PAGES.contracts = () => {
+  const list = [...S.contracts].sort((a, b) => (isActive(b) - isActive(a)) || b.start.localeCompare(a.start));
+  const rows = list.map(c => { const f = contractFin(c); return `<tr><td><a href="#/contract/${c.id}"><b>${esc(tenantOf(c).name)}</b></a></td><td><a href="#/property/${c.propertyId}">${esc(propOf(c).code)}</a></td><td>${money(c.rent, c.currency)}</td><td>${fd(c.start)}</td><td>${fd(c.end)}</td><td>${isActive(c) ? '<span class="tag">فعال</span>' : '<span class="tag off">غیرفعال</span>'}</td><td>${finCell(finByCur([c]))}</td></tr>`; }).join('');
+  return `<div class="head"><h2>قراردادها</h2><button class="btn primary" onclick="contractForm()">+ قرارداد جدید</button></div>
+  <div class="card tw"><table><tr><th>مستأجر</th><th>ملک</th><th>کرایه ماهانه</th><th>شروع</th><th>ختم</th><th>وضعیت</th><th>بدهی</th></tr>${rows || '<tr><td colspan="7" class="muted">قراردادی ثبت نشده.</td></tr>'}</table></div>`;
+};
+function overlaps(c, propertyId, start, end, exceptId) {
+  return S.contracts.find(x => x.propertyId === propertyId && x.id !== exceptId && x.start <= (end || '9999-12-31') && start <= (x.end || '9999-12-31'));
+}
+window.contractForm = (tenantId, propertyId, id) => {
+  if (!S.properties.length) return alert('اول یک ملک ثبت کنید.');
+  if (!S.tenants.length) return tenantForm(null, tid => contractForm(tid, propertyId));
+  const c = id ? byId(S.contracts, id) : null;
+  const hasTx = c && (S.bills.some(b => b.contractId === c.id) || S.payments.some(p => p.contractId === c.id));
+  const fields = [
+    {name: 'tenantId', label: 'مستأجر', type: 'select', options: S.tenants.map(t => [t.id, t.name]), value: c?.tenantId || tenantId, required: true, hint: c ? '' : '<a href="javascript:void 0" onclick="closeModal();tenantForm(null,t=>contractForm(t))">+ مستأجر جدید</a>'},
+    {name: 'propertyId', label: 'ملک', type: 'select', options: propertyOpts(), value: c?.propertyId || propertyId, required: true},
+    {name: 'rent', label: 'مبلغ کرایه ماهانه', type: 'number', required: true, value: c?.rent},
+    {name: 'currency', label: 'واحد پول', type: 'select', options: curOpts(), value: c?.currency},
+    {name: 'start', label: 'تاریخ ثبت / شروع قرارداد', type: 'date', required: true, value: c?.start || todayIso()},
+    {name: 'end', label: 'تاریخ ختم قرارداد (اختیاری)', type: 'date', value: c?.end},
+  ];
+  if (!c) fields.push({name: 'rate', label: 'نرخ برق این مشتری (فی کیلووات‌ساعت، به واحد پول قرارداد)', type: 'number', required: true});
+  fields.push(
+    {name: 'method', label: 'روش حساب کرایه (اگر شروع وسط ماه باشد)', type: 'select', value: c?.method || 'A', options: [['A', 'روش الف: ماه‌به‌ماه از روز شروع (مثلاً ۱۵ تا ۱۵)'], ['B', 'روش ب: ماه اول به نسبت روزها، از ماه بعد از اول ماه']]},
+    {name: 'mprev', type: 'html', html: '<div class="preview" id="mprev"></div>'},
+    {name: 'note', label: 'توضیحات', type: 'textarea', value: c?.note},
+  );
+  if (hasTx) fields.unshift({name: 'w', type: 'html', html: '<div class="warn">توجه: این قرارداد تراکنش دارد؛ تغییر مبلغ/تاریخ/روش، بدهی‌های محاسبه‌شده قبلی را هم تغییر می‌دهد.</div>'});
+  const ccal = c?.calendar || cal();
+  openForm({title: c ? 'ویرایش قرارداد' : 'قرارداد جدید', fields, onChange: (v, f) => {
+    const el = $('#mprev', f); if (!el) return;
+    if (!v.start || v.start === '__invalid' || !(v.rent > 0)) { el.innerHTML = 'برای پیش‌نمایش، مبلغ و تاریخ شروع را وارد کنید.'; return; }
+    const fake = {start: v.start, end: v.end && v.end !== '__invalid' ? v.end : null, rent: v.rent, method: v.method, calendar: ccal};
+    const ps = rentPeriods(fake, addDays(v.start, 70)).slice(0, 3);
+    el.innerHTML = `<b>پیش‌نمایش دوره‌ها (تقویم ${calName(ccal)}):</b>` + ps.map(p => `<div>${fmtCal(p.from, ccal)} تا ${fmtCal(p.toIncl, ccal)}: ${fmt(p.amount)} ${CUR[v.currency]}${p.partial ? ' (نسبی)' : ''}</div>`).join('');
+  }, onSubmit: v => {
+    if (!(v.rent > 0)) return 'مبلغ کرایه باید بیشتر از صفر باشد';
+    if (v.end && v.end < v.start) return 'تاریخ ختم نباید قبل از شروع باشد';
+    if (!c && !(v.rate >= 0)) return 'نرخ برق نامعتبر است';
+    const o = overlaps(null, v.propertyId, v.start, v.end || null, c?.id);
+    if (o) return `این ملک در این بازه قرارداد دیگری دارد (${tenantOf(o).name}، از ${fdText(o.start)}). اول آن قرارداد را ختم کنید.`;
+    const data = {tenantId: v.tenantId, propertyId: v.propertyId, rent: v.rent, currency: v.currency, start: v.start, end: v.end || null, method: v.method, note: v.note};
+    if (c) { if (hasTx && c.currency !== v.currency) return 'واحد پول قرارداد دارای تراکنش قابل تغییر نیست'; Object.assign(c, data); return; }
+    const nc = {id: uid(), ts: Date.now(), calendar: cal(), rates: [{from: v.start, rate: v.rate}], ...data};
+    S.contracts.push(nc);
+    return () => { location.hash = '#/contract/' + nc.id; };
+  }});
+};
+window.endContract = id => {
+  const c = byId(S.contracts, id);
+  openForm({title: 'ختم قرارداد', fields: [
+    {name: 'h', type: 'html', html: '<div class="hint">کرایه تا این تاریخ حساب می‌شود (دوره آخر به نسبت روزها). قبل از ختم، بل برق آخر را ثبت کنید.</div>'},
+    {name: 'end', label: 'تاریخ ختم (آخرین روز)', type: 'date', required: true, value: todayIso()},
+  ], onSubmit: v => { if (v.end < c.start) return 'تاریخ ختم نباید قبل از شروع باشد'; c.end = v.end; }});
+};
+window.deleteContract = async id => {
+  if (S.bills.some(b => b.contractId === id) || S.payments.some(p => p.contractId === id)) return alert('این قرارداد بل یا دریافتی دارد و حذف نمی‌شود. می‌توانید آن را ختم کنید.');
+  if (!confirm('قرارداد حذف شود؟')) return;
+  S.contracts = S.contracts.filter(x => x.id !== id); await save(); location.hash = '#/contracts';
+};
+window.rateForm = id => {
+  const c = byId(S.contracts, id);
+  openForm({title: 'تغییر نرخ برق', fields: [
+    {name: 'h', type: 'html', html: `<div class="hint">نرخ فعلی: ${fmt(rateAt(c, todayIso()))}. نرخ جدید فقط روی بل‌های بعدی اعمال می‌شود؛ بل‌های قبلی تغییر نمی‌کنند.</div>`},
+    {name: 'rate', label: 'نرخ جدید (فی کیلووات‌ساعت)', type: 'number', required: true},
+    {name: 'from', label: 'از تاریخ', type: 'date', required: true, value: todayIso()},
+  ], onSubmit: v => {
+    const lastBill = S.bills.filter(b => b.contractId === id).reduce((m, b) => b.date > m ? b.date : m, '');
+    if (lastBill && v.from <= lastBill) return `تاریخ نرخ جدید باید بعد از آخرین بل (${fdText(lastBill)}) باشد`;
+    c.rates.push({from: v.from, rate: v.rate, ts: Date.now()});
+  }});
+};
+PAGES.contract = id => {
+  const c = byId(S.contracts, id); if (!c) return '<div class="card">قرارداد پیدا نشد.</div>';
+  const t = tenantOf(c), p = propOf(c), f = contractFin(c);
+  const ps = rentPeriods(c), nx = nextPeriodStart(c);
+  const cl = c.calendar;
+  const per = ps.map(x => `<tr><td>${fmtCal(x.from, cl)} تا ${fmtCal(x.toIncl, cl)}</td><td>${money(x.amount, c.currency)}${x.partial ? ' <small class="muted">(نسبی: ' + x.days + ' روز)</small>' : ''}</td></tr>`).reverse().join('');
+  const bills = S.bills.filter(b => b.contractId === id).sort((a, b) => b.date.localeCompare(a.date));
+  const pays = S.payments.filter(x => x.contractId === id).sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  const rates = [...c.rates].sort((a, b) => b.from.localeCompare(a.from)).map(r => `<tr><td>${fd(r.from)}</td><td>${fmt(r.rate)} ${CUR[c.currency]} / kWh</td></tr>`).join('');
+  return `<div class="head"><h2>قرارداد: ${esc(t.name)} — ${esc(p.code)} ${isActive(c) ? '<span class="tag">فعال</span>' : '<span class="tag off">غیرفعال</span>'}</h2>
+    <div class="btns"><button class="btn primary" onclick="paymentForm('${c.id}')">+ دریافتی</button><button class="btn" onclick="billForm('${c.id}')">+ بل برق</button>
+    <button class="btn" onclick="contractForm(null,null,'${c.id}')">ویرایش</button>${!c.end || c.end > todayIso() ? `<button class="btn" onclick="endContract('${c.id}')">ختم قرارداد</button>` : ''}<button class="btn danger" onclick="deleteContract('${c.id}')">حذف</button></div></div>
+  <div class="card"><div class="kv">
+    <div>مستأجر</div><div><a href="#/tenant/${t.id}">${esc(t.name)}</a> — <span dir="ltr">${esc(t.phone)}</span></div>
+    <div>ملک</div><div><a href="#/property/${p.id}">${esc(p.code)}</a> (${esc(typeOf(p).name)})</div>
+    <div>کرایه ماهانه</div><div>${money(c.rent, c.currency)}</div>
+    <div>شروع</div><div>${fd(c.start)}</div><div>ختم</div><div>${fd(c.end)}</div>
+    <div>روش حساب کرایه</div><div>${c.method === 'B' ? 'روش ب: ماه اول نسبی، بعد از اول ماه' : 'روش الف: ماه‌به‌ماه از روز شروع'} <small class="muted">(تقویم ${calName(cl)})</small></div>
+    <div>نرخ برق فعلی</div><div>${fmt(rateAt(c, todayIso()))} ${CUR[c.currency]} / kWh <button class="btn sm" onclick="rateForm('${c.id}')">تغییر نرخ</button></div>
+    ${nx ? `<div>دوره بعدی کرایه</div><div>${fd(nx.from)} — ${money(nx.amount, c.currency)}</div>` : ''}
+    ${c.note ? `<div>توضیحات</div><div>${esc(c.note)}</div>` : ''}</div></div>
+  <div class="card"><h3>وضعیت مالی</h3>${finStats(finByCur([c]))}
+    <div class="hint" style="margin-top:8px">کرایه حساب‌شده: ${money(f.rentCharged, c.currency)} — پرداخت‌شده: ${money(f.rentPaid, c.currency)} | برق بل‌شده: ${money(f.elecCharged, c.currency)} — پرداخت‌شده: ${money(f.elecPaid, c.currency)}</div></div>
+  <div class="card tw"><h3>دریافتی‌ها</h3>${paymentsTable(pays)}</div>
+  <div class="card tw"><h3>بل‌های برق</h3>${billsTable(bills)}</div>
+  <div class="card tw"><h3>دوره‌های کرایه (بدهی‌های ثبت‌شده خودکار)</h3><table><tr><th>دوره</th><th>مبلغ</th></tr>${per || '<tr><td colspan="2" class="muted">هنوز دوره‌ای شروع نشده.</td></tr>'}</table></div>
+  <div class="card tw"><h3>تاریخچه نرخ برق</h3><table><tr><th>از تاریخ</th><th>نرخ</th></tr>${rates}</table></div>`;
+};
+
+// ---------- Electricity bills ----------
+function billsTable(list) {
+  if (!list.length) return '<div class="muted">بلی ثبت نشده.</div>';
+  return `<table><tr><th>تاریخ</th><th>مستأجر / ملک</th><th>ریز مترها</th><th>نرخ</th><th>مبلغ کل</th><th></th></tr>${list.map(b => {
+    const c = byId(S.contracts, b.contractId);
+    const lines = b.lines.map(l => { const {m} = meterById(l.meterId); return `<div>${esc(m ? m.name : '؟')} <small class="muted">(${SRC[l.source]})</small>: ${fmt(l.prev)} ← ${fmt(l.cur)}${l.replaced ? ' <small class="warn">(تعویض متر)</small>' : ''} = <b>${fmt(l.consumption)}</b> kWh → ${fmt(l.amount)}</div>`; }).join('');
+    return `<tr><td>${fd(b.date)}<div class="hint">از ${fdText(b.lines[0]?.prevDate)}</div></td><td>${c ? `<a href="#/contract/${c.id}">${esc(contractLabel(c))}</a>` : '؟'}</td><td>${lines}</td><td>${fmt(b.rate)}</td><td><b>${money(b.total, b.currency)}</b></td><td><button class="btn sm danger" onclick="deleteBill('${b.id}')">حذف</button></td></tr>`;
+  }).join('')}</table>`;
+}
+PAGES.bills = () => {
+  const list = [...S.bills].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  return `<div class="head"><h2>بل‌های برق</h2><button class="btn primary" onclick="billPick()">+ بل جدید</button></div><div class="card tw">${billsTable(list)}</div>`;
+};
+window.billPick = () => {
+  const opts = contractOpts(); if (!opts.length) return alert('اول قرارداد ثبت کنید.');
+  openForm({title: 'بل برق جدید', submitText: 'ادامه', fields: [{name: 'cid', label: 'قرارداد', type: 'select', options: opts, required: true}], onSubmit: v => () => billForm(v.cid)});
+};
+window.billForm = cid => {
+  const c = byId(S.contracts, cid), p = propOf(c);
+  if (!p.meters.length) return alert('این ملک متر برق ندارد.');
+  const sts = {}; p.meters.forEach(m => sts[m.id] = meterState(m.id));
+  const fields = [{name: 'date', label: 'تاریخ قرائت فعلی', type: 'date', required: true, value: todayIso()}];
+  p.meters.forEach(m => {
+    const st = sts[m.id];
+    const rep = st.reps.length ? `<div class="warn">تعویض متر در ${st.reps.map(r => fdText(r.date)).join('، ')} ثبت شده؛ عدد متر جدید از ${fmt(st.baseline)} شروع شده.</div>` : '';
+    fields.push({name: 'i_' + m.id, type: 'html', html: `<div class="meterbox"><b>${esc(m.name)}</b> — ${SRC[m.source]}<br>قرائت قبلی: <b>${fmt(st.prev.value)}</b> در ${fd(st.prev.date)}${rep}</div>`});
+    fields.push({name: 'c_' + m.id, label: `عدد فعلی ${m.name} (اجباری)`, type: 'number', required: true});
+  });
+  fields.push({name: 'pv', type: 'html', html: '<div class="preview" id="bprev"></div>'}, {name: 'note', label: 'توضیح'});
+  const calc = v => {
+    const rate = v.date && v.date !== '__invalid' ? rateAt(c, v.date) : rateAt(c, todayIso());
+    const lines = p.meters.map(m => {
+      const st = sts[m.id], cur = v['c_' + m.id];
+      if (cur === '' || Number.isNaN(cur)) return {m, missing: true};
+      const consumption = consumptionFrom(st, cur);
+      return {m, st, cur, consumption, amount: r2(consumption * rate), bad: cur < st.baseline};
+    });
+    return {rate, lines, total: r2(sum(lines.map(l => l.amount || 0)))};
+  };
+  openForm({title: `بل برق — ${esc(contractLabel(c))}`, wide: true, fields, onChange: (v, f) => {
+    const r = calc(v);
+    $('#bprev', f).innerHTML = `نرخ این مشتری: <b>${fmt(r.rate)}</b> ${CUR[c.currency]} / kWh<br>` + r.lines.map(l => l.missing ? `<div class="muted">${esc(l.m.name)}: عدد فعلی وارد نشده</div>` : l.bad ? `<div class="debt">${esc(l.m.name)}: عدد فعلی (${fmt(l.cur)}) از قبلی (${fmt(l.st.baseline)}) کمتر است — اگر متر عوض شده، اول «تعویض متر» را ثبت کنید.</div>` : `<div>${esc(l.m.name)} (${SRC[l.m.source]}): مصرف ${fmt(l.consumption)} kWh × ${fmt(r.rate)} = <b>${fmt(l.amount)}</b></div>`).join('') + (r.lines.length > 1 ? `<div><b>جمع: ${money(r.total, c.currency)}</b></div>` : '');
+  }, onSubmit: v => {
+    const r = calc(v);
+    for (const l of r.lines) {
+      if (l.missing) return `عدد فعلی ${l.m.name} اجباری است`;
+      if (l.bad) return `عدد فعلی ${l.m.name} از عدد قبلی کمتر است. اگر متر عوض شده، اول «تعویض متر» را ثبت کنید.`;
+      if (v.date < l.st.lastDate) return `تاریخ بل نباید قبل از آخرین قرائت ${l.m.name} (${fdText(l.st.lastDate)}) باشد`;
+    }
+    S.bills.push({id: uid(), ts: Date.now(), contractId: c.id, date: v.date, rate: r.rate, currency: c.currency, note: v.note, total: r.total,
+      lines: r.lines.map(l => ({meterId: l.m.id, source: l.m.source, prevDate: l.st.prev.date, prev: l.st.prev.value, replaced: l.st.reps.length > 0, cur: l.cur, consumption: l.consumption, amount: l.amount}))});
+    toast('بل برق ثبت شد');
+  }});
+};
+window.deleteBill = async id => {
+  const b = byId(S.bills, id);
+  for (const l of b.lines) { const tl = meterTimeline(l.meterId); const last = tl[tl.length - 1]; if (last.kind !== 'bill' || last.bill.id !== id) return alert('فقط آخرین قرائت هر متر قابل حذف است (بعد از این بل، قرائت یا تعویض متر دیگری ثبت شده).'); }
+  if (!confirm('بل حذف شود؟')) return;
+  S.bills = S.bills.filter(x => x.id !== id); await save(); route();
+};
+
+// ---------- Payments ----------
+const PURP = {rent: 'کرایه', elec: 'برق', both: 'کرایه و برق'};
+function paymentsTable(list) {
+  if (!list.length) return '<div class="muted">دریافتی ثبت نشده.</div>';
+  return `<table><tr><th>تاریخ</th><th>مستأجر / ملک</th><th>پرداخت‌کننده</th><th>مبلغ</th><th>بابت</th><th>رسید شده به</th><th></th></tr>${list.map(p => {
+    const c = byId(S.contracts, p.contractId);
+    const br = p.purpose === 'both' ? `<div class="hint">کرایه ${fmt(p.rentPart)} + برق ${fmt(p.elecPart)}</div>` : '';
+    const fx = c && p.currency !== c.currency ? `<div class="hint">نرخ تبادله: ۱ دالر = ${fmt(p.fx)} افغانی</div>` : '';
+    return `<tr><td>${fd(p.date)}</td><td>${c ? `<a href="#/contract/${c.id}">${esc(contractLabel(c))}</a>` : '؟'}</td><td>${esc(p.payer)}</td><td><b>${money(p.amount, p.currency)}</b>${fx}</td><td>${PURP[p.purpose]}${br}</td><td>${esc((byId(S.accounts, p.accountId) || {}).name)}</td>
+      <td class="btns"><button class="btn sm" onclick="receipt('${p.id}')">رسید</button><button class="btn sm danger" onclick="deletePayment('${p.id}')">حذف</button></td></tr>`;
+  }).join('')}</table>`;
+}
+PAGES.payments = () => {
+  const list = [...S.payments].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  return `<div class="head"><h2>پول‌های دریافتی</h2><button class="btn primary" onclick="paymentForm()">+ دریافتی جدید</button></div><div class="card tw">${paymentsTable(list)}</div>`;
+};
+window.paymentForm = cid => {
+  const opts = contractOpts(); if (!opts.length) return alert('اول قرارداد ثبت کنید.');
+  const cc = v => byId(S.contracts, v.contractId);
+  let lastC = null;
+  openForm({title: 'ثبت پول دریافتی', fields: [
+    {name: 'contractId', label: 'مستأجر / قرارداد', type: 'select', options: opts, value: cid, required: true},
+    {name: 'info', type: 'html', html: '<div class="meterbox" id="pinfo"></div>'},
+    {name: 'date', label: 'تاریخ', type: 'date', required: true, value: todayIso()},
+    {name: 'amount', label: 'مبلغ کل', type: 'number', required: true},
+    {name: 'currency', label: 'واحد پول', type: 'select', options: curOpts()},
+    {name: 'fx', label: 'نرخ تبادله همان روز (۱ دالر = چند افغانی)', type: 'number', required: true, show: v => cc(v) && v.currency !== cc(v).currency},
+    {name: 'payer', label: 'پرداخت‌کننده', required: true},
+    {name: 'purpose', label: 'بابت', type: 'select', required: true, options: [['', '— انتخاب کنید —'], ['rent', 'کرایه'], ['elec', 'برق'], ['both', 'هر دو (کرایه و برق)']]},
+    {name: 'rentPart', label: 'مبلغ بابت کرایه', type: 'number', required: true, show: v => v.purpose === 'both'},
+    {name: 'elecPart', label: 'مبلغ بابت برق', type: 'number', required: true, show: v => v.purpose === 'both'},
+    {name: 'accountId', label: 'پول به کجا رسید شد', type: 'select', options: accountOpts(), required: true},
+    {name: 'note', label: 'توضیح'},
+  ], onChange: (v, f) => {
+    const c = cc(v); if (!c) return;
+    if (lastC !== c.id) { lastC = c.id; f.elements.currency.value = c.currency; f.elements.payer.value = tenantOf(c).name; f.dispatchEvent(new Event('change')); return; }
+    const fin = contractFin(c);
+    $('#pinfo', f).innerHTML = `بدهی کرایه: <b class="${fin.rentDebt > 0 ? 'debt' : ''}">${money(fin.rentDebt, c.currency)}</b> — بدهی برق: <b class="${fin.elecDebt > 0 ? 'debt' : ''}">${money(fin.elecDebt, c.currency)}</b>${fin.rentCredit + fin.elecCredit > 0 ? ` — پیش‌پرداخت: <b class="ok">${money(fin.rentCredit + fin.elecCredit, c.currency)}</b>` : ''}<br><small class="muted">واحد قرارداد: ${CUR[c.currency]}. اضافه پرداخت کرایه به‌عنوان پیش‌پرداخت نگه داشته می‌شود.</small>`;
+  }, onSubmit: v => {
+    const c = cc(v);
+    if (!(v.amount > 0)) return 'مبلغ باید بیشتر از صفر باشد';
+    if (v.currency !== c.currency && !(v.fx > 0)) return 'نرخ تبادله را وارد کنید';
+    let rentPart = 0, elecPart = 0;
+    if (v.purpose === 'rent') rentPart = v.amount;
+    else if (v.purpose === 'elec') elecPart = v.amount;
+    else {
+      if (v.rentPart < 0 || v.elecPart < 0) return 'مبالغ نباید منفی باشند';
+      if (Math.abs(v.rentPart + v.elecPart - v.amount) > 0.005) return `جمع مبلغ کرایه و برق (${fmt(v.rentPart + v.elecPart)}) باید با مبلغ کل (${fmt(v.amount)}) برابر باشد`;
+      rentPart = v.rentPart; elecPart = v.elecPart;
+    }
+    S.seq.receipt = (S.seq.receipt || 0) + 1;
+    const np = {id: uid(), ts: Date.now(), no: S.seq.receipt, contractId: c.id, date: v.date, amount: v.amount, currency: v.currency, fx: v.currency !== c.currency ? v.fx : null, payer: v.payer, purpose: v.purpose, rentPart, elecPart, accountId: v.accountId, note: v.note};
+    S.payments.push(np);
+    return () => {
+      const b = openModal('پرداخت ثبت شد', `<p class="ok">پول دریافتی ثبت شد.</p><div class="btns"><button class="btn primary" id="mkR">ساختن رسید</button><button class="btn" id="clR">بستن</button></div>`);
+      $('#mkR', b).onclick = () => { closeModal(b); receipt(np.id); };
+      $('#clR', b).onclick = () => closeModal(b);
+    };
+  }});
+};
+window.deletePayment = async id => { if (!confirm('این دریافتی حذف شود؟')) return; S.payments = S.payments.filter(x => x.id !== id); await save(); route(); };
+function waPhone(ph) { let d = toLatin(ph).replace(/[^\d+]/g, ''); if (d.startsWith('+')) return d.slice(1); if (d.startsWith('00')) return d.slice(2); if (d.startsWith('0')) return '93' + d.slice(1); return d; }
+window.receipt = id => {
+  const p = byId(S.payments, id), c = byId(S.contracts, p.contractId), t = tenantOf(c), pr = propOf(c), fin = contractFin(c);
+  const lines = [
+    ['شماره رسید', p.no || '—'], ['تاریخ', fdText(p.date)], ['پرداخت‌کننده', p.payer], ['مستأجر', t.name], ['ملک', pr.code],
+    ['مبلغ', `${fmt(p.amount)} ${CUR[p.currency]}`], ['بابت', PURP[p.purpose] + (p.purpose === 'both' ? ` (کرایه ${fmt(p.rentPart)} + برق ${fmt(p.elecPart)})` : '')],
+  ];
+  if (p.fx) lines.push(['نرخ تبادله', `۱ دالر = ${fmt(p.fx)} افغانی`]);
+  lines.push(['بدهی باقی‌مانده کرایه', `${fmt(fin.rentDebt)} ${CUR[c.currency]}`], ['بدهی باقی‌مانده برق', `${fmt(fin.elecDebt)} ${CUR[c.currency]}`]);
+  if (fin.rentCredit + fin.elecCredit > 0) lines.push(['پیش‌پرداخت', `${fmt(fin.rentCredit + fin.elecCredit)} ${CUR[c.currency]}`]);
+  if (p.note) lines.push(['توضیح', p.note]);
+  const html = `<div class="receipt"><h2>رسید دریافت پول</h2><div class="kv">${lines.map(([k, v]) => `<div>${k}</div><div><b>${esc(v)}</b></div>`).join('')}</div><p style="margin-top:30px">امضا: ..................</p></div>`;
+  const text = 'رسید دریافت پول\n' + lines.map(([k, v]) => `${k}: ${v}`).join('\n');
+  const b = openModal('رسید', `${html}<div class="btns" style="margin-top:12px"><button class="btn primary" data-a="print">چاپ</button><button class="btn" data-a="pdf">PDF</button><a class="btn" style="background:#25d366;color:#fff;border-color:#25d366" target="_blank" href="https://wa.me/${waPhone(t.phone)}?text=${encodeURIComponent(text)}">فرستادن در واتس‌اپ</a></div><div class="hint">برای PDF، در پنجره چاپ گزینه «Save as PDF» را انتخاب کنید.</div>`);
+  b.querySelectorAll('[data-a]').forEach(x => x.onclick = () => { $('#printArea').innerHTML = html; document.body.classList.add('print-receipt'); window.print(); setTimeout(() => document.body.classList.remove('print-receipt'), 500); });
+};
+
+// ---------- Accounts ----------
+PAGES.accounts = () => {
+  const rows = S.accounts.map(a => { const b = accountBalance(a.id); return `<tr><td><a href="#/account/${a.id}"><b>${esc(a.name)}</b></a></td><td>${money(b.AFN, 'AFN')}</td><td>${money(b.USD, 'USD')}</td></tr>`; }).join('');
+  return `<div class="head"><h2>حساب‌ها</h2><button class="btn primary" onclick="listItemForm('accounts')">+ حساب جدید</button></div><div class="card tw"><table><tr><th>حساب</th><th>موجودی افغانی</th><th>موجودی دالر</th></tr>${rows}</table></div>`;
+};
+PAGES.account = id => {
+  const a = byId(S.accounts, id); if (!a) return '<div class="card">حساب پیدا نشد.</div>';
+  const {rows, bal} = accountLedger(id);
+  const tr = [...rows].reverse().map(r => `<tr><td>${fd(r.date)}</td><td>${r.desc}</td><td class="ok">${r.amt > 0 ? money(r.amt, r.cur) : ''}</td><td class="debt">${r.amt < 0 ? money(-r.amt, r.cur) : ''}</td><td>${money(r.bal, r.cur)}</td></tr>`).join('');
+  return `<div class="head"><h2>حساب: ${esc(a.name)}</h2><button class="btn" onclick="listItemForm('accounts','${a.id}')">تغییر نام</button></div>
+  <div class="card"><div class="grid">${CURS.map(k => `<div class="stat"><div class="l">موجودی ${CUR[k]}</div><div class="v">${money(bal[k], k)}</div></div>`).join('')}</div></div>
+  <div class="card tw"><h3>گردش حساب</h3><table><tr><th>تاریخ</th><th>شرح</th><th>واریز</th><th>برداشت</th><th>مانده (همان واحد)</th></tr>${tr || '<tr><td colspan="5" class="muted">گردشی ندارد.</td></tr>'}</table></div>`;
+};
+
+// ---------- Expenses ----------
+PAGES.expenses = () => {
+  const list = [...S.expenses].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  const rows = list.map(e => `<tr><td>${fd(e.date)}</td><td>${esc((byId(S.expenseCats, e.catId) || {}).name)}</td><td><b>${money(e.amount, e.currency)}</b></td><td>${esc((byId(S.accounts, e.accountId) || {}).name)}</td><td>${e.propertyId ? `<a href="#/property/${e.propertyId}">${esc((byId(S.properties, e.propertyId) || {}).code)}</a>` : '—'}</td><td>${esc(e.note)}</td>
+    <td class="btns"><button class="btn sm" onclick="expenseForm('${e.id}')">ویرایش</button><button class="btn sm danger" onclick="deleteExpense('${e.id}')">حذف</button></td></tr>`).join('');
+  return `<div class="head"><h2>هزینه‌ها</h2><div class="btns"><button class="btn primary" onclick="expenseForm()">+ هزینه جدید</button><button class="btn" onclick="listItemForm('expenseCats')">+ دسته جدید</button></div></div>
+  <div class="card tw"><table><tr><th>تاریخ</th><th>دسته</th><th>مبلغ</th><th>از حساب</th><th>ملک</th><th>توضیح</th><th></th></tr>${rows || '<tr><td colspan="7" class="muted">هزینه‌ای ثبت نشده.</td></tr>'}</table></div>`;
+};
+window.expenseForm = id => {
+  const e = id ? byId(S.expenses, id) : null;
+  openForm({title: e ? 'ویرایش هزینه' : 'ثبت هزینه', fields: [
+    {name: 'amount', label: 'مبلغ', type: 'number', required: true, value: e?.amount},
+    {name: 'currency', label: 'واحد پول', type: 'select', options: curOpts(), value: e?.currency},
+    {name: 'date', label: 'تاریخ', type: 'date', required: true, value: e?.date || todayIso()},
+    {name: 'catId', label: 'دسته', type: 'select', options: S.expenseCats.map(c => [c.id, c.name]), value: e?.catId, required: true},
+    {name: 'note', label: 'توضیح', value: e?.note},
+    {name: 'accountId', label: 'از کدام حساب پرداخت شد', type: 'select', options: accountOpts(), value: e?.accountId, required: true},
+    {name: 'propertyId', label: 'مربوط به ملک (اختیاری)', type: 'select', options: [['', '— هیچ —'], ...propertyOpts()], value: e?.propertyId},
+  ], onSubmit: v => {
+    if (!(v.amount > 0)) return 'مبلغ باید بیشتر از صفر باشد';
+    const d = {amount: v.amount, currency: v.currency, date: v.date, catId: v.catId, note: v.note, accountId: v.accountId, propertyId: v.propertyId || null};
+    if (e) Object.assign(e, d); else S.expenses.push({id: uid(), ts: Date.now(), ...d});
+  }});
+};
+window.deleteExpense = async id => { if (!confirm('هزینه حذف شود؟')) return; S.expenses = S.expenses.filter(x => x.id !== id); await save(); route(); };
+
+// ---------- Reports ----------
+let RP = null;
+const mKey = iso => { const p = parts(iso); return p.y * 100 + p.m; };
+PAGES.reports = () => {
+  if (!RP || RP.cal !== cal()) { const t = parts(todayIso()); RP = {from: fromParts(t.y, 1, 1), to: todayIso(), basis: 'accrual', cal: cal()}; }
+  const inR = d => d >= RP.from && d <= RP.to;
+  // debtors
+  const debt = S.contracts.map(c => ({c, f: contractFin(c)})).filter(x => x.f.rentDebt + x.f.elecDebt > 0).sort((a, b) => a.c.currency.localeCompare(b.c.currency) || (b.f.rentDebt + b.f.elecDebt) - (a.f.rentDebt + a.f.elecDebt));
+  const dt = {}; CURS.forEach(k => dt[k] = {r: 0, e: 0});
+  const debtRows = debt.map(({c, f}) => { dt[c.currency].r += f.rentDebt; dt[c.currency].e += f.elecDebt; return `<tr><td><a href="#/tenant/${c.tenantId}">${esc(tenantOf(c).name)}</a></td><td dir="ltr" style="text-align:right">${esc(tenantOf(c).phone)}</td><td><a href="#/property/${c.propertyId}">${esc(propOf(c).code)}</a></td><td>${CUR[c.currency]}</td><td>${fmt(f.rentDebt)}</td><td>${fmt(f.elecDebt)}</td><td class="debt">${fmt(f.rentDebt + f.elecDebt)}</td></tr>`; }).join('')
+    + CURS.filter(k => dt[k].r + dt[k].e > 0).map(k => `<tr class="tot"><td colspan="3">جمع</td><td>${CUR[k]}</td><td>${fmt(dt[k].r)}</td><td>${fmt(dt[k].e)}</td><td>${fmt(dt[k].r + dt[k].e)}</td></tr>`).join('');
+  // income & expenses by month
+  const M = {};
+  const add = (k, cur, f, v) => { M[k] = M[k] || {}; M[k][cur] = M[k][cur] || {rent: 0, solar: 0, gov: 0, elec: 0, exp: 0}; M[k][cur][f] += v; };
+  if (RP.basis === 'accrual') {
+    S.contracts.forEach(c => rentPeriods(c, RP.to).forEach(p => { if (inR(p.from)) add(mKey(p.from), c.currency, 'rent', p.amount); }));
+    S.bills.filter(b => inR(b.date)).forEach(b => b.lines.forEach(l => add(mKey(b.date), b.currency, l.source === 'solar' ? 'solar' : 'gov', l.amount)));
+  } else S.payments.filter(p => inR(p.date)).forEach(p => { add(mKey(p.date), p.currency, 'rent', p.rentPart); add(mKey(p.date), p.currency, 'elec', p.elecPart); });
+  S.expenses.filter(e => inR(e.date)).forEach(e => add(mKey(e.date), e.currency, 'exp', e.amount));
+  const keys = Object.keys(M).map(Number).sort();
+  const acc = RP.basis === 'accrual';
+  const incTables = CURS.map(k => {
+    const ks = keys.filter(x => M[x][k]); if (!ks.length) return '';
+    const T = {rent: 0, solar: 0, gov: 0, elec: 0, exp: 0};
+    const row = (lab, x, cls = '') => { const inc = x.rent + x.solar + x.gov + x.elec, net = inc - x.exp; return `<tr class="${cls}"><td>${lab}</td><td>${fmt(x.rent)}</td>${acc ? `<td>${fmt(x.solar)}</td><td>${fmt(x.gov)}</td>` : `<td>${fmt(x.elec)}</td>`}<td><b>${fmt(inc)}</b></td><td>${fmt(x.exp)}</td><td class="${net < 0 ? 'debt' : 'ok'}"><b>${fmt(net)}</b></td></tr>`; };
+    const body = ks.map(x => { const m = M[x][k]; Object.keys(T).forEach(f => T[f] += m[f]); return row(monthName(Math.floor(x / 100), x % 100), m); }).join('') + row('جمع', T, 'tot');
+    return `<h4>${CUR[k]}</h4><div class="tw"><table><tr><th>ماه</th><th>کرایه</th>${acc ? '<th>برق سولر</th><th>برق دولتی</th>' : '<th>برق</th>'}<th>جمع درآمد</th><th>هزینه‌ها</th><th>سود خالص</th></tr>${body}</table></div>`;
+  }).join('');
+  // expenses by category
+  const EC = {};
+  S.expenses.filter(e => inR(e.date)).forEach(e => { EC[e.catId] = EC[e.catId] || zero(); EC[e.catId][e.currency] += e.amount; });
+  const ecRows = Object.entries(EC).map(([cid, v]) => `<tr><td>${esc((byId(S.expenseCats, cid) || {name: '؟'}).name)}</td><td>${fmt(v.AFN)}</td><td>${fmt(v.USD)}</td></tr>`).join('');
+  const ecT = zero(); Object.values(EC).forEach(v => CURS.forEach(k => ecT[k] += v[k]));
+  const accRows = S.accounts.map(a => { const b = accountBalance(a.id); return `<tr><td><a href="#/account/${a.id}">${esc(a.name)}</a></td><td>${fmt(b.AFN)}</td><td>${fmt(b.USD)}</td></tr>`; }).join('');
+  return `<div class="head"><h2>گزارش‌ها</h2></div>
+  <div class="card"><form class="form" id="rpf" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+    <div style="min-width:150px"><label>از تاریخ</label><input data-date name="from" value="${fmtCal(RP.from)}"></div>
+    <div style="min-width:150px"><label>تا تاریخ</label><input data-date name="to" value="${fmtCal(RP.to)}"></div>
+    <div style="min-width:200px"><label>مبنای درآمد</label><select name="basis"><option value="accrual" ${acc ? 'selected' : ''}>حساب‌شده (کرایه و بل‌های صادرشده)</option><option value="cash" ${!acc ? 'selected' : ''}>دریافت‌شده (پول نقد رسیده)</option></select></div>
+    <button class="btn primary" type="submit">نمایش</button></form>
+    <div class="hint">بازه: ${fdText(RP.from)} تا ${fdText(RP.to)}. ${acc ? 'تفکیک برق سولر و دولتی بر اساس منبع هر متر در بل‌ها است.' : 'در مبنای دریافت‌شده، پول برق بدون تفکیک منبع نشان داده می‌شود (پول خودکار تقسیم نمی‌شود).'}</div></div>
+  <div class="card tw"><h3>لیست بدهکارها (وضعیت امروز)</h3>${debt.length ? `<table><tr><th>مستأجر</th><th>موبایل</th><th>ملک</th><th>واحد</th><th>بدهی کرایه</th><th>بدهی برق</th><th>جمع</th></tr>${debtRows}</table>` : '<div class="ok">بدهکاری وجود ندارد.</div>'}</div>
+  <div class="card"><h3>درآمد ماهانه، هزینه‌ها و سود خالص</h3>${incTables || '<div class="muted">در این بازه داده‌ای نیست.</div>'}</div>
+  <div class="card tw"><h3>هزینه‌ها به تفکیک دسته</h3>${ecRows ? `<table><tr><th>دسته</th><th>افغانی</th><th>دالر</th></tr>${ecRows}<tr class="tot"><td>جمع</td><td>${fmt(ecT.AFN)}</td><td>${fmt(ecT.USD)}</td></tr></table>` : '<div class="muted">هزینه‌ای در این بازه نیست.</div>'}</div>
+  <div class="card tw"><h3>موجودی هر حساب (امروز)</h3><table><tr><th>حساب</th><th>افغانی</th><th>دالر</th></tr>${accRows}</table></div>`;
+};
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'rpf') return; e.preventDefault();
+  const f = e.target, a = parseDateInput(f.elements.from.value), b = parseDateInput(f.elements.to.value);
+  if (!a || !b) return alert('تاریخ نامعتبر است');
+  RP.from = a <= b ? a : b; RP.to = a <= b ? b : a; RP.basis = f.elements.basis.value; route();
+});
+
+// ---------- Settings ----------
+const LISTS = {
+  propTypes: {title: 'انواع ملک', used: id => S.properties.some(p => p.typeId === id)},
+  accounts: {title: 'حساب‌ها (محل رسید پول)', used: id => S.payments.some(p => p.accountId === id) || S.expenses.some(e => e.accountId === id)},
+  expenseCats: {title: 'دسته‌های هزینه', used: id => S.expenses.some(e => e.catId === id)},
+};
+window.listItemForm = (list, id) => {
+  const it = id ? byId(S[list], id) : null;
+  const fields = [{name: 'name', label: 'اسم', required: true, value: it?.name}];
+  if (list === 'propTypes') fields.push({name: 'meters', label: 'تعداد متر برق', type: 'number', required: true, value: it?.meters ?? 1});
+  openForm({title: (it ? 'ویرایش: ' : 'افزودن: ') + LISTS[list].title, fields, onSubmit: v => {
+    if (S[list].some(x => x.name === v.name && x.id !== id)) return 'این اسم قبلاً ثبت شده';
+    if (list === 'propTypes' && !(Number.isInteger(v.meters) && v.meters >= 0 && v.meters <= 10)) return 'تعداد متر باید عدد صحیح بین ۰ و ۱۰ باشد';
+    if (it) Object.assign(it, v); else S[list].push({id: uid(), ...v});
+  }});
+};
+window.deleteListItem = async (list, id) => {
+  if (LISTS[list].used(id)) return alert('این مورد استفاده شده و حذف نمی‌شود.');
+  if (!confirm('حذف شود؟')) return;
+  S[list] = S[list].filter(x => x.id !== id); await save(); route();
+};
+PAGES.settings = () => {
+  const lst = k => `<div class="card tw"><h3>${LISTS[k].title} <button class="btn sm primary" onclick="listItemForm('${k}')">+ افزودن</button></h3><table>${S[k].map(x => `<tr><td>${esc(x.name)}${k === 'propTypes' ? ` <small class="muted">(${x.meters} متر برق)</small>` : ''}</td><td class="btns" style="justify-content:flex-end"><button class="btn sm" onclick="listItemForm('${k}','${x.id}')">ویرایش</button><button class="btn sm danger" onclick="deleteListItem('${k}','${x.id}')">حذف</button></td></tr>`).join('')}</table></div>`;
+  return `<div class="head"><h2>تنظیمات</h2></div>
+  <div class="card"><h3>تقویم اصلی</h3><div class="btns">${['jalali', 'gregorian'].map(c => `<label class="btn ${cal() === c ? 'primary' : ''}"><input type="radio" name="cal" style="display:none" onchange="setCal('${c}')" ${cal() === c ? 'checked' : ''}>${calName(c)}</label>`).join('')}</div>
+    <div class="hint">تقویم دیگر کنار هر تاریخ نمایش داده می‌شود. ماه‌های کرایه هر قرارداد بر اساس تقویمی حساب می‌شود که هنگام ثبت آن قرارداد انتخاب بود.</div></div>
+  ${lst('propTypes')}${lst('accounts')}${lst('expenseCats')}
+  <div class="card"><h3>پشتیبان‌گیری</h3><p class="hint">اطلاعات فقط روی همین مرورگر/دستگاه ذخیره است. به‌طور منظم فایل پشتیبان بگیرید.</p>
+    <div class="btns"><button class="btn primary" onclick="exportData()">دانلود فایل پشتیبان</button><label class="btn">بازگردانی از فایل<input type="file" accept=".json,application/json" style="display:none" onchange="importData(this.files[0])"></label><button class="btn danger" onclick="wipeData()">پاک کردن همه اطلاعات</button></div></div>`;
+};
+window.setCal = async c => { S.settings.calendar = c; await save(); route(); };
+const blobToDataUrl = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+window.exportData = async () => {
+  const files = {};
+  for (const k of await DB.keys('files')) { const f = await DB.get('files', k); files[k] = {name: f.name, type: f.type, data: await blobToDataUrl(f.blob)}; }
+  const blob = new Blob([JSON.stringify({app: 'rent-manager', state: S, files})], {type: 'application/json'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `rent-backup-${todayIso()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+window.importData = async file => {
+  if (!file) return;
+  try {
+    const d = JSON.parse(await file.text());
+    if (d.app !== 'rent-manager' || !d.state) throw new Error('فایل پشتیبان معتبر نیست');
+    if (!confirm('همه اطلاعات فعلی با فایل پشتیبان جایگزین شود؟')) return;
+    await DB.clear('files');
+    for (const [k, f] of Object.entries(d.files || {})) await DB.put('files', k, {name: f.name, type: f.type, blob: await (await fetch(f.data)).blob()});
+    S = d.state; await save(); toast('اطلاعات بازگردانی شد'); route();
+  } catch (e) { alert('خطا: ' + e.message); }
+};
+window.wipeData = async () => {
+  if (!confirm('همه اطلاعات پاک شود؟ این کار برگشت ندارد.')) return;
+  if (prompt('برای تأیید کلمه «پاک» را بنویسید') !== 'پاک') return;
+  await DB.clear('files'); S = defaultState(); await save(); location.hash = '#/dashboard'; route();
+};
+
+// ================= Init =================
+(async () => {
+  try {
+    await DB.open();
+    S = await DB.get('kv', 'state');
+    if (!S) { S = defaultState(); await save(); }
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    route();
+  } catch (e) { $('#main').innerHTML = `<div class="card debt">ذخیره‌سازی مرورگر در دسترس نیست: ${esc(e.message)}</div>`; }
+})();
+</script>
+</body>
+</html>
