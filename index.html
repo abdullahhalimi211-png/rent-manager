@@ -160,13 +160,13 @@ function defaultState() {
     propTypes: [{id: 't_shop', name: 'دوکان', meters: 1}, {id: 't_hangar', name: 'هنگر', meters: 2}],
     accounts: [{id: 'a_sarafi', name: 'صرافی'}, {id: 'a_p1', name: 'حساب شخصی ۱'}, {id: 'a_p2', name: 'حساب شخصی ۲'}],
     expenseCats: [{id: 'c_clean', name: 'صفایی'}, {id: 'c_gov', name: 'برق دولتی'}, {id: 'c_bank', name: 'کمیشن بانک'}],
-    groups: [], properties: [], tenants: [], contracts: [], bills: [], payments: [], expenses: [], meterEvents: []
+    groups: [], properties: [], tenants: [], contracts: [], bills: [], payments: [], refunds: [], transfers: [], expenses: [], meterEvents: []
   };
 }
 async function save() { await DB.put('kv', 'state', S); }
 function migrateState() {
   let changed = false;
-  if (!Array.isArray(S.groups)) { S.groups = []; changed = true; }
+  ['groups', 'refunds', 'transfers'].forEach(k => { if (!Array.isArray(S[k])) { S[k] = []; changed = true; } });
   S.properties.forEach(p => {
     if (!Object.prototype.hasOwnProperty.call(p, 'groupId')) { p.groupId = null; changed = true; }
   });
@@ -326,6 +326,10 @@ function contractFin(c) {
     rentPaid += conv(p.rentPart, p.currency, c.currency, p.fx);
     elecPaid += conv(p.elecPart, p.currency, c.currency, p.fx);
   });
+  S.refunds.filter(r => r.contractId === c.id).forEach(r => {
+    if (r.kind === 'rent') rentPaid -= conv(r.amount, r.currency, c.currency, r.fx);
+    else if (r.kind === 'elec') elecPaid -= conv(r.amount, r.currency, c.currency, r.fx);
+  });
   const rb = r2(rentCharged - rentPaid), eb = r2(elecCharged - elecPaid);
   return {currency: c.currency, rentCharged, elecCharged, rentPaid: r2(rentPaid), elecPaid: r2(elecPaid),
     rentDebt: Math.max(0, rb), elecDebt: Math.max(0, eb), rentCredit: Math.max(0, -rb), elecCredit: Math.max(0, -eb)};
@@ -374,11 +378,24 @@ function consumptionFrom(st, cur) {
   for (const r of st.reps) { tot += r.oldFinal - start; start = r.newStart; }
   return r2(tot + cur - start);
 }
+function depositBalance(contracts) {
+  const ids = new Set(contracts.map(c => c.id)), b = zero();
+  S.payments.filter(p => ids.has(p.contractId) && p.purpose === 'misc' && p.miscKind === 'deposit').forEach(p => b[p.currency] = r2(b[p.currency] + p.amount));
+  S.refunds.filter(r => ids.has(r.contractId) && r.kind === 'deposit').forEach(r => b[r.currency] = r2(b[r.currency] - r.amount));
+  return b;
+}
 function accountLedger(accId) {
-  const rows = [];
-  S.payments.filter(p => p.accountId === accId).forEach(p => { const c = byId(S.contracts, p.contractId); rows.push({date: p.date, ts: p.ts, cur: p.currency, amt: p.amount, desc: `دریافتی از ${esc(p.payer)}${c ? ' — ' + esc(propOf(c).code) : ''}`}); });
+  const rows = [], a = byId(S.accounts, accId) || {};
+  const acc = id => esc((byId(S.accounts, id) || {name: '؟'}).name);
+  CURS.forEach(k => { if (a.opening?.[k]) rows.push({date: a.opening.date || '', ts: -1, first: true, cur: k, amt: a.opening[k], desc: 'موجودی اولیه'}); });
+  S.refunds.filter(r => r.accountId === accId).forEach(r => { const c = byId(S.contracts, r.contractId); rows.push({date: r.date, ts: r.ts, cur: r.currency, amt: -r.amount, desc: `پرداخت به مستأجر ${c ? esc(tenantOf(c).name) + ' — ' + esc(propOf(c).code) : ''} (${REFK[r.kind]})${r.note ? ' — ' + esc(r.note) : ''}`}); });
+  S.transfers.forEach(t => {
+    if (t.fromId === accId) rows.push({date: t.date, ts: t.ts, cur: t.currency, amt: -t.amount, desc: `انتقال به ${acc(t.toId)}${t.toCurrency !== t.currency ? ` (${fmt(t.toAmount)} ${CUR[t.toCurrency]}، نرخ ${fmt(t.fx)})` : ''}${t.note ? ' — ' + esc(t.note) : ''}`});
+    if (t.toId === accId) rows.push({date: t.date, ts: t.ts + 0.5, cur: t.toCurrency, amt: t.toAmount, desc: `انتقال از ${acc(t.fromId)}${t.toCurrency !== t.currency ? ` (${fmt(t.amount)} ${CUR[t.currency]}، نرخ ${fmt(t.fx)})` : ''}${t.note ? ' — ' + esc(t.note) : ''}`});
+  });
+  S.payments.filter(p => p.accountId === accId).forEach(p => { const c = byId(S.contracts, p.contractId); rows.push({date: p.date, ts: p.ts, cur: p.currency, amt: p.amount, desc: `دریافتی از ${esc(p.payer)}${c ? ' — ' + esc(propOf(c).code) : ''}${p.purpose === 'misc' ? ' (متفرقه: ' + esc(p.miscTitle) + ')' : ''}`}); });
   S.expenses.filter(e => e.accountId === accId).forEach(e => rows.push({date: e.date, ts: e.ts, cur: e.currency, amt: -e.amount, desc: `هزینه: ${esc((byId(S.expenseCats, e.catId) || {}).name)}${e.note ? ' — ' + esc(e.note) : ''}`}));
-  rows.sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts);
+  rows.sort((a, b) => (b.first || 0) - (a.first || 0) || a.date.localeCompare(b.date) || a.ts - b.ts);
   const bal = zero(); rows.forEach(r => { bal[r.cur] = r2(bal[r.cur] + r.amt); r.bal = bal[r.cur]; });
   return {rows, bal};
 }
@@ -390,13 +407,13 @@ const curOpts = () => CURS.map(k => [k, CUR[k]]);
 const contractOpts = () => [...S.contracts].sort((a, b) => (isActive(b) - isActive(a)) || b.start.localeCompare(a.start)).map(c => [c.id, `${contractLabel(c)} (${CUR[c.currency]})${isActive(c) ? '' : ' — غیرفعال'}`]);
 
 // ================= Router =================
-const NAV = [['dashboard', 'داشبورد'], ['properties', 'ملک‌ها'], ['tenants', 'مستأجرها'], ['contracts', 'قراردادها'], ['bills', 'بل برق'], ['payments', 'دریافتی‌ها'], ['expenses', 'هزینه‌ها'], ['accounts', 'حساب‌ها'], ['reports', 'گزارش‌ها'], ['settings', 'تنظیمات']];
+const NAV = [['dashboard', 'داشبورد'], ['properties', 'ملک‌ها'], ['tenants', 'مستأجرها'], ['contracts', 'قراردادها'], ['groups', 'مجموعه‌ها'], ['bills', 'بل برق'], ['payments', 'دریافتی‌ها'], ['expenses', 'هزینه‌ها'], ['accounts', 'حساب‌ها'], ['reports', 'گزارش‌ها'], ['settings', 'تنظیمات']];
 const PAGES = {};
 const AFTER = [];
 function route() {
   const [page, id] = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');
   const fn = PAGES[page] || PAGES.dashboard;
-  const navKey = {property: 'properties', tenant: 'tenants', contract: 'contracts', account: 'accounts'}[page] || page;
+  const navKey = {property: 'properties', tenant: 'tenants', contract: 'contracts', account: 'accounts', group: 'groups'}[page] || page;
   $('#nav').innerHTML = `<div class="brand">مدیریت کرایه</div>` + NAV.map(([k, l]) => `<a href="#/${k}" class="${k === navKey ? 'on' : ''}">${l}</a>`).join('');
   AFTER.length = 0;
   try { $('#main').innerHTML = fn(id); } catch (e) { console.error(e); $('#main').innerHTML = `<div class="card debt">خطا: ${esc(e.message)}</div>`; }
@@ -412,7 +429,7 @@ PAGES.dashboard = () => {
   const accs = S.accounts.map(a => { const b = accountBalance(a.id); return `<tr><td><a href="#/account/${a.id}">${esc(a.name)}</a></td><td>${money(b.AFN, 'AFN')}</td><td>${money(b.USD, 'USD')}</td></tr>`; }).join('');
   const recent = [...S.payments].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts).slice(0, 6);
   return `<div class="head"><h2>داشبورد</h2><div class="btns">
-    <button class="btn primary" onclick="paymentForm()">+ دریافتی</button><button class="btn" onclick="billPick()">+ بل برق</button><button class="btn" onclick="expenseForm()">+ هزینه</button></div></div>
+    <button class="btn primary" onclick="paymentForm()">+ دریافتی</button><button class="btn" onclick="billPick()">+ بل برق</button><button class="btn" onclick="expenseForm()">+ هزینه</button><button class="btn" onclick="refundForm()">+ پرداخت به مستأجر</button><button class="btn" onclick="transferForm()">+ انتقال بین حساب‌ها</button></div></div>
   <div class="card"><div class="grid">
     <div class="stat"><div class="l">ملک‌ها</div><div class="v">${S.properties.length}</div></div>
     <div class="stat"><div class="l">قراردادهای فعال</div><div class="v">${active.length}</div></div>
@@ -427,7 +444,7 @@ PAGES.dashboard = () => {
 PAGES.properties = () => {
   const rows = S.properties.map(p => {
     const cs = S.contracts.filter(c => c.propertyId === p.id), cur = cs.find(c => isActive(c));
-    return `<tr><td><a href="#/property/${p.id}"><b>${esc(p.code)}</b></a></td><td>${esc(typeOf(p).name)}</td><td>${esc(groupOf(p.groupId)?.name || '—')}</td><td>${esc(p.address)}</td><td>${p.area ? fmt(p.area) + ' م²' : '—'}</td>
+    return `<tr><td><a href="#/property/${p.id}"><b>${esc(p.code)}</b></a></td><td>${esc(typeOf(p).name)}</td><td>${p.groupId && groupOf(p.groupId) ? `<a href="#/group/${p.groupId}">${esc(groupOf(p.groupId).name)}</a>` : '—'}</td><td>${esc(p.address)}</td><td>${p.area ? fmt(p.area) + ' م²' : '—'}</td>
       <td>${cur ? `<a href="#/tenant/${cur.tenantId}">${esc(tenantOf(cur).name)}</a>` : '<span class="tag off">خالی</span>'}</td><td>${finCell(finByCur(cs))}</td></tr>`;
   }).join('');
   return `<div class="head"><h2>ملک‌ها</h2><button class="btn primary" onclick="propertyForm()">+ ملک جدید</button></div>
@@ -485,7 +502,7 @@ PAGES.property = id => {
   return `<div class="head"><h2>${esc(p.code)} <span class="tag">${esc(typeOf(p).name)}</span></h2><div class="btns">
     <button class="btn" onclick="propertyForm('${p.id}')">ویرایش</button><button class="btn danger" onclick="deleteProperty('${p.id}')">حذف</button></div></div>
   <div class="card"><div class="kv"><div>آدرس</div><div>${esc(p.address) || '—'}</div><div>متراژ</div><div>${p.area ? fmt(p.area) + ' متر مربع' : '—'}</div>
-    <div>مجموعه</div><div>${esc(groupOf(p.groupId)?.name || 'بدون مجموعه')} <button class="btn sm" onclick="propertyForm('${p.id}')">تغییر</button></div>
+    <div>مجموعه</div><div>${p.groupId && groupOf(p.groupId) ? `<a href="#/group/${p.groupId}">${esc(groupOf(p.groupId).name)}</a>` : 'بدون مجموعه'} <button class="btn sm" onclick="propertyForm('${p.id}')">تغییر</button></div>
     <div>مستأجر فعلی</div><div>${cur ? `<a href="#/tenant/${cur.tenantId}">${esc(tenantOf(cur).name)}</a> — ${esc(tenantOf(cur).phone)} — <a href="#/contract/${cur.id}">قرارداد</a>` : '<span class="tag off">خالی</span>'}</div>
     ${p.note ? `<div>توضیحات</div><div>${esc(p.note)}</div>` : ''}</div></div>
   <div class="card"><h3>خلاصه وضعیت مالی (همه مستأجرهای این ملک)</h3>${finStats(finByCur(cs))}</div>
@@ -635,11 +652,15 @@ PAGES.tenant = id => {
   const cs = S.contracts.filter(c => c.tenantId === id).sort((a, b) => b.start.localeCompare(a.start));
   const rows = cs.map(c => { const f = contractFin(c); return `<tr><td><a href="#/property/${c.propertyId}">${esc(propOf(c).code)}</a></td><td>${fd(c.start)}</td><td>${fd(c.end)}</td><td>${money(c.rent, c.currency)}</td><td class="${f.rentDebt > 0 ? 'debt' : ''}">${fmt(f.rentDebt)}</td><td class="${f.elecDebt > 0 ? 'debt' : ''}">${fmt(f.elecDebt)}</td><td class="ok">${fmt(f.rentCredit + f.elecCredit)}</td><td><a class="btn sm" href="#/contract/${c.id}">جزئیات</a></td></tr>`; }).join('');
   const pays = S.payments.filter(p => cs.some(c => c.id === p.contractId)).sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
-  return `<div class="head"><h2>${esc(t.name)}</h2><div class="btns"><button class="btn primary" onclick="contractForm('${t.id}')">+ قرارداد</button><button class="btn" onclick="tenantForm('${t.id}')">ویرایش</button><button class="btn danger" onclick="deleteTenant('${t.id}')">حذف</button></div></div>
+  const refs = S.refunds.filter(r => cs.some(c => c.id === r.contractId)).sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  const dep = depositBalance(cs);
+  return `<div class="head"><h2>${esc(t.name)}</h2><div class="btns"><button class="btn primary" onclick="contractForm('${t.id}')">+ قرارداد</button>${cs.length ? `<button class="btn" onclick="refundForm('${cs[0].id}')">پرداخت نقد به مستأجر</button>` : ''}<button class="btn" onclick="tenantForm('${t.id}')">ویرایش</button><button class="btn danger" onclick="deleteTenant('${t.id}')">حذف</button></div></div>
   <div class="card"><div class="kv"><div>موبایل</div><div dir="ltr" style="text-align:right">${esc(t.phone)}</div><div>نمبر جواز</div><div>${esc(t.license) || '—'}</div><div>ضامن</div><div>${t.gName ? esc(t.gName) + ' — ' + esc(t.gPhone) : '—'}</div>${t.note ? `<div>توضیحات</div><div>${esc(t.note)}</div>` : ''}</div></div>
   <div class="card"><h3>بدهی‌ها (به تفکیک واحد پول)</h3>${finStats(finByCur(cs))}</div>
   <div class="card tw"><h3>قراردادها</h3><table><tr><th>ملک</th><th>شروع</th><th>ختم</th><th>کرایه</th><th>بدهی کرایه</th><th>بدهی برق</th><th>پیش‌پرداخت</th><th></th></tr>${rows || '<tr><td colspan="8" class="muted">قراردادی ندارد.</td></tr>'}</table></div>
-  <div class="card tw"><h3>دریافتی‌ها</h3>${paymentsTable(pays)}</div>`;
+  ${CURS.some(k => dep[k]) ? `<div class="card"><h3>ضمانت / امانت نزد مالک</h3>${CURS.filter(k => dep[k]).map(k => `<div>${money(dep[k], k)}</div>`).join('')}</div>` : ''}
+  <div class="card tw"><h3>دریافتی‌ها</h3>${paymentsTable(pays)}</div>
+  <div class="card tw"><h3>پرداخت‌های نقد به مستأجر</h3>${refundsTable(refs)}</div>`;
 };
 
 // ---------- Contracts ----------
@@ -656,7 +677,7 @@ window.contractForm = (tenantId, propertyId, id) => {
   if (!S.properties.length) return alert('اول یک ملک ثبت کنید.');
   if (!S.tenants.length) return tenantForm(null, tid => contractForm(tid, propertyId));
   const c = id ? byId(S.contracts, id) : null;
-  const hasTx = c && (S.bills.some(b => b.contractId === c.id) || S.payments.some(p => p.contractId === c.id));
+  const hasTx = c && (S.bills.some(b => b.contractId === c.id) || S.payments.some(p => p.contractId === c.id) || S.refunds.some(r => r.contractId === c.id));
   const fields = [
     {name: 'tenantId', label: 'مستأجر', type: 'select', options: S.tenants.map(t => [t.id, t.name]), value: c?.tenantId || tenantId, required: true, hint: c ? '' : '<a href="javascript:void 0" onclick="closeModal();tenantForm(null,t=>contractForm(t))">+ مستأجر جدید</a>'},
     {name: 'propertyId', label: 'ملک', type: 'select', options: propertyOpts(), value: c?.propertyId || propertyId, required: true},
@@ -700,7 +721,7 @@ window.endContract = id => {
   ], onSubmit: v => { if (v.end < c.start) return 'تاریخ ختم نباید قبل از شروع باشد'; c.end = v.end; }});
 };
 window.deleteContract = async id => {
-  if (S.bills.some(b => b.contractId === id) || S.payments.some(p => p.contractId === id)) return alert('این قرارداد بل یا دریافتی دارد و حذف نمی‌شود. می‌توانید آن را ختم کنید.');
+  if (S.bills.some(b => b.contractId === id) || S.payments.some(p => p.contractId === id) || S.refunds.some(r => r.contractId === id)) return alert('این قرارداد بل یا دریافتی دارد و حذف نمی‌شود. می‌توانید آن را ختم کنید.');
   if (!confirm('قرارداد حذف شود؟')) return;
   S.contracts = S.contracts.filter(x => x.id !== id); await save(); location.hash = '#/contracts';
 };
@@ -724,9 +745,10 @@ PAGES.contract = id => {
   const per = ps.map(x => `<tr><td>${fmtCal(x.from, cl)} تا ${fmtCal(x.toIncl, cl)}</td><td>${money(x.amount, c.currency)}${x.partial ? ' <small class="muted">(نسبی: ' + x.days + ' روز)</small>' : ''}</td></tr>`).reverse().join('');
   const bills = S.bills.filter(b => b.contractId === id).sort((a, b) => b.date.localeCompare(a.date));
   const pays = S.payments.filter(x => x.contractId === id).sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  const refs = S.refunds.filter(x => x.contractId === id).sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
   const rates = [...c.rates].sort((a, b) => b.from.localeCompare(a.from)).map(r => `<tr><td>${fd(r.from)}</td><td>${fmt(r.rate)} ${CUR[c.currency]} / kWh</td></tr>`).join('');
   return `<div class="head"><h2>قرارداد: ${esc(t.name)} — ${esc(p.code)} ${isActive(c) ? '<span class="tag">فعال</span>' : '<span class="tag off">غیرفعال</span>'}</h2>
-    <div class="btns"><button class="btn primary" onclick="paymentForm('${c.id}')">+ دریافتی</button><button class="btn" onclick="billForm('${c.id}')">+ بل برق</button>
+    <div class="btns"><button class="btn primary" onclick="paymentForm('${c.id}')">+ دریافتی</button><button class="btn" onclick="billForm('${c.id}')">+ بل برق</button><button class="btn" onclick="refundForm('${c.id}')">پرداخت نقد به مستأجر</button>
     <button class="btn" onclick="contractForm(null,null,'${c.id}')">ویرایش</button>${!c.end || c.end > todayIso() ? `<button class="btn" onclick="endContract('${c.id}')">ختم قرارداد</button>` : ''}<button class="btn danger" onclick="deleteContract('${c.id}')">حذف</button></div></div>
   <div class="card"><div class="kv">
     <div>مستأجر</div><div><a href="#/tenant/${t.id}">${esc(t.name)}</a> — <span dir="ltr">${esc(t.phone)}</span></div>
@@ -738,8 +760,9 @@ PAGES.contract = id => {
     ${nx ? `<div>دوره بعدی کرایه</div><div>${fd(nx.from)} — ${money(nx.amount, c.currency)}</div>` : ''}
     ${c.note ? `<div>توضیحات</div><div>${esc(c.note)}</div>` : ''}</div></div>
   <div class="card"><h3>وضعیت مالی</h3>${finStats(finByCur([c]))}
-    <div class="hint" style="margin-top:8px">کرایه حساب‌شده: ${money(f.rentCharged, c.currency)} — پرداخت‌شده: ${money(f.rentPaid, c.currency)} | برق بل‌شده: ${money(f.elecCharged, c.currency)} — پرداخت‌شده: ${money(f.elecPaid, c.currency)}</div></div>
+    <div class="hint" style="margin-top:8px">کرایه حساب‌شده: ${money(f.rentCharged, c.currency)} — پرداخت‌شده (پس از کم کردن پول پس‌داده): ${money(f.rentPaid, c.currency)} | برق بل‌شده: ${money(f.elecCharged, c.currency)} — پرداخت‌شده: ${money(f.elecPaid, c.currency)}</div></div>
   <div class="card tw"><h3>دریافتی‌ها</h3>${paymentsTable(pays)}</div>
+  ${refs.length ? `<div class="card tw"><h3>پرداخت‌های نقد به مستأجر</h3>${refundsTable(refs)}</div>` : ''}
   <div class="card tw"><h3>بل‌های برق</h3>${billsTable(bills)}</div>
   <div class="card tw"><h3>دوره‌های کرایه (بدهی‌های ثبت‌شده خودکار)</h3><table><tr><th>دوره</th><th>مبلغ</th></tr>${per || '<tr><td colspan="2" class="muted">هنوز دوره‌ای شروع نشده.</td></tr>'}</table></div>
   <div class="card tw"><h3>تاریخچه نرخ برق</h3><table><tr><th>از تاریخ</th><th>نرخ</th></tr>${rates}</table></div>`;
@@ -807,20 +830,25 @@ window.deleteBill = async id => {
 };
 
 // ---------- Payments ----------
-const PURP = {rent: 'کرایه', elec: 'برق', both: 'کرایه و برق'};
+const PURP = {rent: 'کرایه', elec: 'برق', both: 'کرایه و برق', misc: 'متفرقه'};
+const MISCK = {income: 'درآمد متفرقه', deposit: 'امانت / ضمانت (قابل پس دادن)'};
+const REFK = {rent: 'پس دادن پیش‌پرداخت کرایه', elec: 'پس دادن پیش‌پرداخت برق', deposit: 'پس دادن ضمانت / امانت'};
+const purposeText = p => p.purpose === 'misc' ? `متفرقه: ${p.miscTitle} (${MISCK[p.miscKind] || ''})` : PURP[p.purpose];
 function paymentsTable(list) {
   if (!list.length) return '<div class="muted">دریافتی ثبت نشده.</div>';
   return `<table><tr><th>تاریخ</th><th>مستأجر / ملک</th><th>پرداخت‌کننده</th><th>مبلغ</th><th>بابت</th><th>رسید شده به</th><th></th></tr>${list.map(p => {
     const c = byId(S.contracts, p.contractId);
     const br = p.purpose === 'both' ? `<div class="hint">کرایه ${fmt(p.rentPart)} + برق ${fmt(p.elecPart)}</div>` : '';
     const fx = c && p.currency !== c.currency ? `<div class="hint">نرخ تبادله: ۱ دالر = ${fmt(p.fx)} افغانی</div>` : '';
-    return `<tr><td>${fd(p.date)}</td><td>${c ? `<a href="#/contract/${c.id}">${esc(contractLabel(c))}</a>` : '؟'}</td><td>${esc(p.payer)}</td><td><b>${money(p.amount, p.currency)}</b>${fx}</td><td>${PURP[p.purpose]}${br}</td><td>${esc((byId(S.accounts, p.accountId) || {}).name)}</td>
+    return `<tr><td>${fd(p.date)}</td><td>${c ? `<a href="#/contract/${c.id}">${esc(contractLabel(c))}</a>` : '؟'}</td><td>${esc(p.payer)}</td><td><b>${money(p.amount, p.currency)}</b>${fx}</td><td>${esc(purposeText(p))}${br}</td><td>${esc((byId(S.accounts, p.accountId) || {}).name)}</td>
       <td class="btns"><button class="btn sm" onclick="receipt('${p.id}')">رسید</button><button class="btn sm danger" onclick="deletePayment('${p.id}')">حذف</button></td></tr>`;
   }).join('')}</table>`;
 }
 PAGES.payments = () => {
   const list = [...S.payments].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
-  return `<div class="head"><h2>پول‌های دریافتی</h2><button class="btn primary" onclick="paymentForm()">+ دریافتی جدید</button></div><div class="card tw">${paymentsTable(list)}</div>`;
+  const refs = [...S.refunds].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  return `<div class="head"><h2>پول‌های دریافتی</h2><div class="btns"><button class="btn primary" onclick="paymentForm()">+ دریافتی جدید</button><button class="btn" onclick="refundForm()">+ پرداخت نقد به مستأجر</button></div></div><div class="card tw">${paymentsTable(list)}</div>
+  <div class="card tw"><h3>پرداخت‌های نقد به مستأجرها</h3>${refundsTable(refs)}</div>`;
 };
 window.paymentForm = cid => {
   const opts = contractOpts(); if (!opts.length) return alert('اول قرارداد ثبت کنید.');
@@ -832,9 +860,12 @@ window.paymentForm = cid => {
     {name: 'date', label: 'تاریخ', type: 'date', required: true, value: todayIso()},
     {name: 'amount', label: 'مبلغ کل', type: 'number', required: true},
     {name: 'currency', label: 'واحد پول', type: 'select', options: curOpts()},
-    {name: 'fx', label: 'نرخ تبادله همان روز (۱ دالر = چند افغانی)', type: 'number', required: true, show: v => cc(v) && v.currency !== cc(v).currency},
+    {name: 'fx', label: 'نرخ تبادله همان روز (۱ دالر = چند افغانی)', type: 'number', required: true, show: v => cc(v) && v.currency !== cc(v).currency && v.purpose !== 'misc'},
     {name: 'payer', label: 'پرداخت‌کننده', required: true},
-    {name: 'purpose', label: 'بابت', type: 'select', required: true, options: [['', '— انتخاب کنید —'], ['rent', 'کرایه'], ['elec', 'برق'], ['both', 'هر دو (کرایه و برق)']]},
+    {name: 'purpose', label: 'بابت', type: 'select', required: true, options: [['', '— انتخاب کنید —'], ['rent', 'کرایه'], ['elec', 'برق'], ['both', 'هر دو (کرایه و برق)'], ['misc', 'متفرقه (جریمه، آب، ضمانت…)']]},
+    {name: 'miscTitle', label: 'شرح بابت متفرقه (مثلاً جریمه، آب، ضمانت)', required: true, show: v => v.purpose === 'misc'},
+    {name: 'miscKind', label: 'نوع پول متفرقه', type: 'select', options: Object.entries(MISCK), show: v => v.purpose === 'misc', hint: 'درآمد متفرقه در سود حساب می‌شود. امانت/ضمانت درآمد نیست و بعداً می‌شود آن را پس داد.'},
+    {name: 'mh', type: 'html', html: '<div class="hint">پول متفرقه روی بدهی کرایه و برق اثر ندارد.</div>', show: v => v.purpose === 'misc'},
     {name: 'rentPart', label: 'مبلغ بابت کرایه', type: 'number', required: true, show: v => v.purpose === 'both'},
     {name: 'elecPart', label: 'مبلغ بابت برق', type: 'number', required: true, show: v => v.purpose === 'both'},
     {name: 'accountId', label: 'پول به کجا رسید شد', type: 'select', options: accountOpts(), required: true},
@@ -847,17 +878,19 @@ window.paymentForm = cid => {
   }, onSubmit: v => {
     const c = cc(v);
     if (!(v.amount > 0)) return 'مبلغ باید بیشتر از صفر باشد';
-    if (v.currency !== c.currency && !(v.fx > 0)) return 'نرخ تبادله را وارد کنید';
+    if (v.currency !== c.currency && v.purpose !== 'misc' && !(v.fx > 0)) return 'نرخ تبادله را وارد کنید';
     let rentPart = 0, elecPart = 0;
     if (v.purpose === 'rent') rentPart = v.amount;
     else if (v.purpose === 'elec') elecPart = v.amount;
+    else if (v.purpose === 'misc') { if (!v.miscTitle) return 'شرح بابت متفرقه الزامی است'; }
     else {
       if (v.rentPart < 0 || v.elecPart < 0) return 'مبالغ نباید منفی باشند';
       if (Math.abs(v.rentPart + v.elecPart - v.amount) > 0.005) return `جمع مبلغ کرایه و برق (${fmt(v.rentPart + v.elecPart)}) باید با مبلغ کل (${fmt(v.amount)}) برابر باشد`;
       rentPart = v.rentPart; elecPart = v.elecPart;
     }
     S.seq.receipt = (S.seq.receipt || 0) + 1;
-    const np = {id: uid(), ts: Date.now(), no: S.seq.receipt, contractId: c.id, groupId: propertyGroupId(propOf(c)), date: v.date, amount: v.amount, currency: v.currency, fx: v.currency !== c.currency ? v.fx : null, payer: v.payer, purpose: v.purpose, rentPart, elecPart, accountId: v.accountId, note: v.note};
+    const np = {id: uid(), ts: Date.now(), no: S.seq.receipt, contractId: c.id, groupId: propertyGroupId(propOf(c)), date: v.date, amount: v.amount, currency: v.currency, fx: v.currency !== c.currency && v.purpose !== 'misc' ? v.fx : null, payer: v.payer, purpose: v.purpose, rentPart, elecPart, accountId: v.accountId, note: v.note};
+    if (v.purpose === 'misc') { np.miscTitle = v.miscTitle; np.miscKind = v.miscKind || 'income'; }
     S.payments.push(np);
     return () => {
       const b = openModal('پرداخت ثبت شد', `<p class="ok">پول دریافتی ثبت شد.</p><div class="btns"><button class="btn primary" id="mkR">ساختن رسید</button><button class="btn" id="clR">بستن</button></div>`);
@@ -866,13 +899,65 @@ window.paymentForm = cid => {
     };
   }});
 };
-window.deletePayment = async id => { if (!confirm('این دریافتی حذف شود؟')) return; S.payments = S.payments.filter(x => x.id !== id); await save(); route(); };
+window.deletePayment = async id => {
+  const p = byId(S.payments, id);
+  if (p.purpose === 'misc' && p.miscKind === 'deposit') {
+    const c = byId(S.contracts, p.contractId);
+    if (c && depositBalance(S.contracts.filter(x => x.tenantId === c.tenantId))[p.currency] < p.amount - 0.005) return alert('بخشی از این ضمانت/امانت پس داده شده؛ اول آن پرداخت را حذف کنید.');
+  }
+  if (!confirm('این دریافتی حذف شود؟')) return; S.payments = S.payments.filter(x => x.id !== id); await save(); route();
+};
+
+// ---------- Cash paid to tenants (refunds) ----------
+function refundsTable(list) {
+  if (!list.length) return '<div class="muted">پرداختی به مستأجر ثبت نشده.</div>';
+  return `<table><tr><th>تاریخ</th><th>مستأجر / ملک</th><th>مبلغ</th><th>بابت</th><th>از حساب</th><th>توضیح</th><th></th></tr>${list.map(r => {
+    const c = byId(S.contracts, r.contractId);
+    return `<tr><td>${fd(r.date)}</td><td>${c ? `<a href="#/contract/${c.id}">${esc(contractLabel(c))}</a>` : '؟'}</td><td><b class="debt">${money(r.amount, r.currency)}</b>${r.fx ? `<div class="hint">نرخ تبادله: ۱ دالر = ${fmt(r.fx)} افغانی</div>` : ''}</td><td>${REFK[r.kind]}</td><td>${esc((byId(S.accounts, r.accountId) || {}).name)}</td><td>${esc(r.note)}</td><td><button class="btn sm danger" onclick="deleteRefund('${r.id}')">حذف</button></td></tr>`;
+  }).join('')}</table>`;
+}
+window.refundForm = cid => {
+  const opts = contractOpts(); if (!opts.length) return alert('اول قرارداد ثبت کنید.');
+  const cc = v => byId(S.contracts, v.contractId);
+  const needFx = v => cc(v) && v.kind !== 'deposit' && v.currency !== cc(v).currency;
+  openForm({title: 'پرداخت نقد به مستأجر', fields: [
+    {name: 'contractId', label: 'مستأجر / قرارداد', type: 'select', options: opts, value: cid, required: true},
+    {name: 'info', type: 'html', html: '<div class="meterbox" id="rinfo"></div>'},
+    {name: 'kind', label: 'بابت', type: 'select', options: Object.entries(REFK), required: true},
+    {name: 'date', label: 'تاریخ', type: 'date', required: true, value: todayIso()},
+    {name: 'amount', label: 'مبلغ', type: 'number', required: true},
+    {name: 'currency', label: 'واحد پول', type: 'select', options: curOpts(), value: cid ? byId(S.contracts, cid)?.currency : undefined},
+    {name: 'fx', label: 'نرخ تبادله همان روز (۱ دالر = چند افغانی)', type: 'number', required: true, show: needFx},
+    {name: 'accountId', label: 'از کدام حساب پرداخت شد', type: 'select', options: accountOpts(), required: true},
+    {name: 'note', label: 'توضیح'},
+  ], onChange: (v, f) => {
+    const c = cc(v); if (!c) return;
+    const fin = contractFin(c), dep = depositBalance([c]);
+    $('#rinfo', f).innerHTML = `پیش‌پرداخت کرایه: <b class="ok">${money(fin.rentCredit, c.currency)}</b> — پیش‌پرداخت برق: <b class="ok">${money(fin.elecCredit, c.currency)}</b><br>ضمانت/امانت نزد مالک: <b>${CURS.map(k => money(dep[k], k)).join(' — ')}</b>`;
+  }, onSubmit: v => {
+    const c = cc(v);
+    if (!(v.amount > 0)) return 'مبلغ باید بیشتر از صفر باشد';
+    if (needFx(v) && !(v.fx > 0)) return 'نرخ تبادله را وارد کنید';
+    const fin = contractFin(c);
+    if (v.kind === 'deposit') {
+      const dep = depositBalance([c]);
+      if (v.amount > dep[v.currency] + 0.005) return `ضمانت/امانت ${CUR[v.currency]} این قرارداد فقط ${fmt(dep[v.currency])} است`;
+    } else {
+      const avail = v.kind === 'rent' ? fin.rentCredit : fin.elecCredit;
+      const inC = conv(v.amount, v.currency, c.currency, v.fx);
+      if (inC > avail + 0.005) return `پیش‌پرداخت ${v.kind === 'rent' ? 'کرایه' : 'برق'} این قرارداد فقط ${fmt(avail)} ${CUR[c.currency]} است`;
+    }
+    S.refunds.push({id: uid(), ts: Date.now(), contractId: c.id, groupId: propertyGroupId(propOf(c)), kind: v.kind, date: v.date, amount: v.amount, currency: v.currency, fx: needFx(v) ? v.fx : null, accountId: v.accountId, note: v.note});
+    toast('پرداخت به مستأجر ثبت شد');
+  }});
+};
+window.deleteRefund = async id => { if (!confirm('این پرداخت به مستأجر حذف شود؟')) return; S.refunds = S.refunds.filter(x => x.id !== id); await save(); route(); };
 function waPhone(ph) { let d = toLatin(ph).replace(/[^\d+]/g, ''); if (d.startsWith('+')) return d.slice(1); if (d.startsWith('00')) return d.slice(2); if (d.startsWith('0')) return '93' + d.slice(1); return d; }
 window.receipt = id => {
   const p = byId(S.payments, id), c = byId(S.contracts, p.contractId), t = tenantOf(c), pr = propOf(c), fin = contractFin(c);
   const lines = [
     ['شماره رسید', p.no || '—'], ['تاریخ', fdText(p.date)], ['پرداخت‌کننده', p.payer], ['مستأجر', t.name], ['ملک', pr.code],
-    ['مبلغ', `${fmt(p.amount)} ${CUR[p.currency]}`], ['بابت', PURP[p.purpose] + (p.purpose === 'both' ? ` (کرایه ${fmt(p.rentPart)} + برق ${fmt(p.elecPart)})` : '')],
+    ['مبلغ', `${fmt(p.amount)} ${CUR[p.currency]}`], ['بابت', purposeText(p) + (p.purpose === 'both' ? ` (کرایه ${fmt(p.rentPart)} + برق ${fmt(p.elecPart)})` : '')],
   ];
   if (p.fx) lines.push(['نرخ تبادله', `۱ دالر = ${fmt(p.fx)} افغانی`]);
   lines.push(['بدهی باقی‌مانده کرایه', `${fmt(fin.rentDebt)} ${CUR[c.currency]}`], ['بدهی باقی‌مانده برق', `${fmt(fin.elecDebt)} ${CUR[c.currency]}`]);
@@ -886,15 +971,58 @@ window.receipt = id => {
 
 // ---------- Accounts ----------
 PAGES.accounts = () => {
-  const rows = S.accounts.map(a => { const b = accountBalance(a.id); return `<tr><td><a href="#/account/${a.id}"><b>${esc(a.name)}</b></a></td><td>${money(b.AFN, 'AFN')}</td><td>${money(b.USD, 'USD')}</td></tr>`; }).join('');
-  return `<div class="head"><h2>حساب‌ها</h2><button class="btn primary" onclick="listItemForm('accounts')">+ حساب جدید</button></div><div class="card tw"><table><tr><th>حساب</th><th>موجودی افغانی</th><th>موجودی دالر</th></tr>${rows}</table></div>`;
+  const rows = S.accounts.map(a => { const b = accountBalance(a.id); return `<tr><td><a href="#/account/${a.id}"><b>${esc(a.name)}</b></a></td><td>${money(b.AFN, 'AFN')}</td><td>${money(b.USD, 'USD')}</td><td class="btns"><button class="btn sm" onclick="openingForm('${a.id}')">موجودی اولیه</button><button class="btn sm" onclick="transferForm('${a.id}')">انتقال</button></td></tr>`; }).join('');
+  const trs = [...S.transfers].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  return `<div class="head"><h2>حساب‌ها</h2><div class="btns"><button class="btn primary" onclick="transferForm()">+ انتقال بین حساب‌ها</button><button class="btn" onclick="listItemForm('accounts')">+ حساب جدید</button></div></div><div class="card tw"><table><tr><th>حساب</th><th>موجودی افغانی</th><th>موجودی دالر</th><th></th></tr>${rows}</table></div>
+  <div class="card tw"><h3>انتقال‌ها بین حساب‌ها</h3>${transfersTable(trs)}</div>`;
+};
+function transfersTable(list) {
+  if (!list.length) return '<div class="muted">انتقالی ثبت نشده.</div>';
+  const an = id => esc((byId(S.accounts, id) || {name: '؟'}).name);
+  return `<table><tr><th>تاریخ</th><th>از حساب</th><th>به حساب</th><th>مبلغ برداشت</th><th>مبلغ واریز</th><th>توضیح</th><th></th></tr>${list.map(t => `<tr><td>${fd(t.date)}</td><td><a href="#/account/${t.fromId}">${an(t.fromId)}</a></td><td><a href="#/account/${t.toId}">${an(t.toId)}</a></td><td>${money(t.amount, t.currency)}</td><td>${money(t.toAmount, t.toCurrency)}${t.toCurrency !== t.currency ? `<div class="hint">۱ دالر = ${fmt(t.fx)} افغانی</div>` : ''}</td><td>${esc(t.note)}</td><td><button class="btn sm danger" onclick="deleteTransfer('${t.id}')">حذف</button></td></tr>`).join('')}</table>`;
+}
+window.transferForm = fromId => {
+  if (S.accounts.length < 1) return alert('اول حساب ثبت کنید.');
+  const diff = v => v.currency !== v.toCurrency;
+  const toAmt = v => diff(v) && v.fx > 0 && v.amount > 0 ? r2(conv(v.amount, v.currency, v.toCurrency, v.fx)) : v.amount;
+  openForm({title: 'انتقال بین حساب‌ها', fields: [
+    {name: 'fromId', label: 'از حساب', type: 'select', options: accountOpts(), value: fromId, required: true},
+    {name: 'toId', label: 'به حساب', type: 'select', options: accountOpts(), value: S.accounts.find(a => a.id !== fromId)?.id, required: true},
+    {name: 'date', label: 'تاریخ', type: 'date', required: true, value: todayIso()},
+    {name: 'amount', label: 'مبلغ برداشت', type: 'number', required: true},
+    {name: 'currency', label: 'واحد پول برداشت', type: 'select', options: curOpts()},
+    {name: 'toCurrency', label: 'واحد پول واریز', type: 'select', options: curOpts()},
+    {name: 'fx', label: 'نرخ تبادله همان روز (۱ دالر = چند افغانی)', type: 'number', required: true, show: diff},
+    {name: 'pv', type: 'html', html: '<div class="preview" id="tprev"></div>'},
+    {name: 'note', label: 'توضیح'},
+  ], onChange: (v, f) => {
+    const bal = v.fromId ? accountBalance(v.fromId) : zero();
+    $('#tprev', f).innerHTML = `موجودی فعلی حساب مبدأ: ${CURS.map(k => money(bal[k], k)).join(' — ')}` + (v.amount > 0 ? `<br>به حساب مقصد واریز می‌شود: <b>${money(toAmt(v) || 0, v.toCurrency)}</b>` : '') + '<div class="hint">انتقال، درآمد یا هزینه حساب نمی‌شود.</div>';
+  }, onSubmit: v => {
+    if (!(v.amount > 0)) return 'مبلغ باید بیشتر از صفر باشد';
+    if (v.fromId === v.toId && !diff(v)) return 'حساب مبدأ و مقصد یکی است';
+    if (diff(v) && !(v.fx > 0)) return 'نرخ تبادله را وارد کنید';
+    S.transfers.push({id: uid(), ts: Date.now(), date: v.date, fromId: v.fromId, toId: v.toId, amount: v.amount, currency: v.currency, toAmount: toAmt(v), toCurrency: v.toCurrency, fx: diff(v) ? v.fx : null, note: v.note});
+    toast('انتقال ثبت شد');
+  }});
+};
+window.deleteTransfer = async id => { if (!confirm('این انتقال حذف شود؟')) return; S.transfers = S.transfers.filter(x => x.id !== id); await save(); route(); };
+window.openingForm = id => {
+  const a = byId(S.accounts, id), o = a.opening || {};
+  openForm({title: `موجودی اولیه: ${esc(a.name)}`, fields: [
+    {name: 'h', type: 'html', html: '<div class="hint">موجودی حساب قبل از شروع ثبت در برنامه. با تغییر آن، همه مانده‌های بعدی دوباره حساب می‌شوند.</div>'},
+    {name: 'AFN', label: 'موجودی اولیه افغانی', type: 'number', value: o.AFN || 0},
+    {name: 'USD', label: 'موجودی اولیه دالر', type: 'number', value: o.USD || 0},
+    {name: 'date', label: 'تاریخ موجودی اولیه', type: 'date', value: o.date || todayIso(), required: true},
+  ], onSubmit: v => { a.opening = {AFN: +v.AFN || 0, USD: +v.USD || 0, date: v.date}; }});
 };
 PAGES.account = id => {
   const a = byId(S.accounts, id); if (!a) return '<div class="card">حساب پیدا نشد.</div>';
   const {rows, bal} = accountLedger(id);
-  const tr = [...rows].reverse().map(r => `<tr><td>${fd(r.date)}</td><td>${r.desc}</td><td class="ok">${r.amt > 0 ? money(r.amt, r.cur) : ''}</td><td class="debt">${r.amt < 0 ? money(-r.amt, r.cur) : ''}</td><td>${money(r.bal, r.cur)}</td></tr>`).join('');
-  return `<div class="head"><h2>حساب: ${esc(a.name)}</h2><button class="btn" onclick="listItemForm('accounts','${a.id}')">تغییر نام</button></div>
-  <div class="card"><div class="grid">${CURS.map(k => `<div class="stat"><div class="l">موجودی ${CUR[k]}</div><div class="v">${money(bal[k], k)}</div></div>`).join('')}</div></div>
+  const tr = [...rows].reverse().map(r => `<tr><td>${r.date ? fd(r.date) : '—'}</td><td>${r.desc}</td><td class="ok">${r.amt > 0 ? money(r.amt, r.cur) : ''}</td><td class="debt">${r.amt < 0 ? money(-r.amt, r.cur) : ''}</td><td>${money(r.bal, r.cur)}</td></tr>`).join('');
+  const o = a.opening || {};
+  return `<div class="head"><h2>حساب: ${esc(a.name)}</h2><div class="btns"><button class="btn primary" onclick="transferForm('${a.id}')">انتقال از این حساب</button><button class="btn" onclick="openingForm('${a.id}')">تغییر موجودی اولیه</button><button class="btn" onclick="listItemForm('accounts','${a.id}')">تغییر نام</button></div></div>
+  <div class="card"><div class="grid">${CURS.map(k => `<div class="stat"><div class="l">موجودی ${CUR[k]}</div><div class="v">${money(bal[k], k)}</div><small class="muted">موجودی اولیه: ${fmt(o[k] || 0)}</small></div>`).join('')}</div></div>
   <div class="card tw"><h3>گردش حساب</h3><table><tr><th>تاریخ</th><th>شرح</th><th>واریز</th><th>برداشت</th><th>مانده (همان واحد)</th></tr>${tr || '<tr><td colspan="5" class="muted">گردشی ندارد.</td></tr>'}</table></div>`;
 };
 
@@ -906,7 +1034,7 @@ PAGES.expenses = () => {
   return `<div class="head"><h2>هزینه‌ها</h2><div class="btns"><button class="btn primary" onclick="expenseForm()">+ هزینه جدید</button><button class="btn" onclick="listItemForm('expenseCats')">+ دسته جدید</button></div></div>
   <div class="card tw"><table><tr><th>تاریخ</th><th>دسته</th><th>مبلغ</th><th>از حساب</th><th>ملک</th><th>مجموعه</th><th>توضیح</th><th></th></tr>${rows || '<tr><td colspan="8" class="muted">هزینه‌ای ثبت نشده.</td></tr>'}</table></div>`;
 };
-window.expenseForm = id => {
+window.expenseForm = (id, presetGroup) => {
   const e = id ? byId(S.expenses, id) : null;
   openForm({title: e ? 'ویرایش هزینه' : 'ثبت هزینه', fields: [
     {name: 'amount', label: 'مبلغ', type: 'number', required: true, value: e?.amount},
@@ -916,7 +1044,7 @@ window.expenseForm = id => {
     {name: 'note', label: 'توضیح', value: e?.note},
     {name: 'accountId', label: 'از کدام حساب پرداخت شد', type: 'select', options: accountOpts(), value: e?.accountId, required: true},
     {name: 'propertyId', label: 'مربوط به ملک (اختیاری)', type: 'select', options: [['', '— هیچ —'], ...propertyOpts()], value: e?.propertyId},
-    {name: 'groupId', label: 'مربوط به مجموعه (اختیاری)', type: 'select', options: groupOpts(), value: e?.groupId || (e?.propertyId ? byId(S.properties, e.propertyId)?.groupId : '') || ''},
+    {name: 'groupId', label: 'مربوط به مجموعه (اختیاری)', type: 'select', options: groupOpts(), value: e?.groupId || (e?.propertyId ? byId(S.properties, e.propertyId)?.groupId : '') || presetGroup || ''},
     {name: 'help', type: 'html', html: '<div class="hint">برای قبض مجموعی برق دولت، دسته «برق دولتی» و مجموعه مربوط را انتخاب کنید. پول برق مستأجرها جداگانه درآمد ثبت می‌شود.</div>', show: v => v.catId === 'c_gov' || byId(S.expenseCats, v.catId)?.name === 'برق دولتی'},
   ], onSubmit: v => {
     if (!(v.amount > 0)) return 'مبلغ باید بیشتر از صفر باشد';
@@ -930,69 +1058,123 @@ window.deleteExpense = async id => { if (!confirm('هزینه حذف شود؟'))
 // ---------- Reports ----------
 let RP = null;
 const mKey = iso => { const p = parts(iso); return p.y * 100 + p.m; };
-PAGES.reports = () => {
+// Income/expense summary for a date range; gid = undefined → everything, otherwise only that group.
+function periodSummary({from, to, basis}, gid) {
+  const inR = d => d >= from && d <= to;
+  const okG = g => gid === undefined || (g || null) === gid;
+  const M = {}, gov = {AFN: {income: 0, cost: 0}, USD: {income: 0, cost: 0}};
+  const add = (k, cur, f, v) => { M[k] = M[k] || {}; M[k][cur] = M[k][cur] || {rent: 0, elec: 0, misc: 0, exp: 0}; M[k][cur][f] = r2(M[k][cur][f] + v); };
+  if (basis === 'accrual') {
+    S.contracts.filter(c => okG(propertyGroupId(propOf(c)))).forEach(c => rentPeriods(c, to).forEach(p => { if (inR(p.from)) add(mKey(p.from), c.currency, 'rent', p.amount); }));
+    S.bills.filter(b => inR(b.date) && okG(transactionGroupId(b, byId(S.contracts, b.contractId)))).forEach(b => { add(mKey(b.date), b.currency, 'elec', b.total); gov[b.currency].income = r2(gov[b.currency].income + b.total); });
+  } else {
+    S.payments.filter(p => inR(p.date) && p.purpose !== 'misc' && okG(transactionGroupId(p, byId(S.contracts, p.contractId)))).forEach(p => { add(mKey(p.date), p.currency, 'rent', p.rentPart); add(mKey(p.date), p.currency, 'elec', p.elecPart); gov[p.currency].income = r2(gov[p.currency].income + p.elecPart); });
+    S.refunds.filter(r => inR(r.date) && r.kind !== 'deposit' && okG(r.groupId)).forEach(r => { add(mKey(r.date), r.currency, r.kind, -r.amount); if (r.kind === 'elec') gov[r.currency].income = r2(gov[r.currency].income - r.amount); });
+  }
+  S.payments.filter(p => inR(p.date) && p.purpose === 'misc' && p.miscKind !== 'deposit' && okG(transactionGroupId(p, byId(S.contracts, p.contractId)))).forEach(p => add(mKey(p.date), p.currency, 'misc', p.amount));
+  const EC = {};
+  S.expenses.filter(e => inR(e.date) && okG(Object.prototype.hasOwnProperty.call(e, 'groupId') ? e.groupId : propertyGroupId(byId(S.properties, e.propertyId)))).forEach(e => {
+    add(mKey(e.date), e.currency, 'exp', e.amount);
+    EC[e.catId] = EC[e.catId] || zero(); EC[e.catId][e.currency] = r2(EC[e.catId][e.currency] + e.amount);
+    if (isGovPowerExpense(e)) gov[e.currency].cost = r2(gov[e.currency].cost + e.amount);
+  });
+  return {M, gov, EC};
+}
+function incomeTables(M) {
+  const keys = Object.keys(M).map(Number).sort();
+  return CURS.map(k => {
+    const ks = keys.filter(x => M[x][k]); if (!ks.length) return '';
+    const T = {rent: 0, elec: 0, misc: 0, exp: 0};
+    const row = (lab, x, cls = '') => { const inc = x.rent + x.elec + x.misc, net = inc - x.exp; return `<tr class="${cls}"><td>${lab}</td><td>${fmt(x.rent)}</td><td>${fmt(x.elec)}</td><td>${fmt(x.misc)}</td><td><b>${fmt(inc)}</b></td><td>${fmt(x.exp)}</td><td class="${net < 0 ? 'debt' : 'ok'}"><b>${fmt(net)}</b></td></tr>`; };
+    const body = ks.map(x => { const m = M[x][k]; Object.keys(T).forEach(f => T[f] += m[f]); return row(monthName(Math.floor(x / 100), x % 100), m); }).join('') + row('جمع', T, 'tot');
+    return `<h4>${CUR[k]}</h4><div class="tw"><table><tr><th>ماه</th><th>درآمد کرایه</th><th>درآمد برق مستأجرها</th><th>درآمد متفرقه</th><th>جمع درآمد</th><th>هزینه‌ها (شامل قبض دولتی)</th><th>سود خالص</th></tr>${body}</table></div>`;
+  }).join('');
+}
+function ecTable(EC) {
+  const rows = Object.entries(EC).map(([cid, v]) => `<tr><td>${esc((byId(S.expenseCats, cid) || {name: '؟'}).name)}</td><td>${fmt(v.AFN)}</td><td>${fmt(v.USD)}</td></tr>`).join('');
+  if (!rows) return '<div class="muted">هزینه‌ای در این بازه نیست.</div>';
+  const t = zero(); Object.values(EC).forEach(v => CURS.forEach(k => t[k] += v[k]));
+  return `<table><tr><th>دسته</th><th>افغانی</th><th>دالر</th></tr>${rows}<tr class="tot"><td>جمع</td><td>${fmt(t.AFN)}</td><td>${fmt(t.USD)}</td></tr></table>`;
+}
+function rangeForm() {
   if (!RP || RP.cal !== cal()) { const t = parts(todayIso()); RP = {from: fromParts(t.y, 1, 1), to: todayIso(), basis: 'accrual', cal: cal()}; }
-  const inR = d => d >= RP.from && d <= RP.to;
+  const acc = RP.basis === 'accrual';
+  return `<div class="card"><form class="form" id="rpf" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+    <div style="min-width:150px"><label>از تاریخ</label><input data-date name="from" value="${fmtCal(RP.from)}"></div>
+    <div style="min-width:150px"><label>تا تاریخ</label><input data-date name="to" value="${fmtCal(RP.to)}"></div>
+    <div style="min-width:200px"><label>مبنای درآمد</label><select name="basis"><option value="accrual" ${acc ? 'selected' : ''}>حساب‌شده (کرایه و بل‌های صادرشده)</option><option value="cash" ${!acc ? 'selected' : ''}>دریافت‌شده (پول نقد رسیده)</option></select></div>
+    <button class="btn primary" type="submit">نمایش</button></form>
+    <div class="hint">بازه: ${fdText(RP.from)} تا ${fdText(RP.to)}. درآمد متفرقه (مثل جریمه و آب) به تاریخ دریافت حساب می‌شود؛ ضمانت/امانت و انتقال بین حساب‌ها درآمد یا هزینه نیستند.</div></div>`;
+}
+
+// ---------- Groups ----------
+const groupContracts = gid => S.contracts.filter(c => propertyGroupId(propOf(c)) === gid);
+PAGES.groups = () => {
+  const rows = (S.groups || []).map(g => {
+    const ps = S.properties.filter(p => p.groupId === g.id), cs = groupContracts(g.id);
+    return `<tr><td><a href="#/group/${g.id}"><b>${esc(g.name)}</b></a></td><td>${ps.length}</td><td>${cs.filter(c => isActive(c)).length}</td><td>${finCell(finByCur(cs))}</td><td><a class="btn sm" href="#/group/${g.id}">حساب و کتاب</a></td></tr>`;
+  }).join('');
+  return `<div class="head"><h2>مجموعه‌ها</h2><button class="btn primary" onclick="listItemForm('groups')">+ مجموعه جدید</button></div>
+  <div class="card hint">مجموعه اختیاری است: چند ملک (مثلاً دوکان‌های یک مارکیت با یک متر دولتی و یک سولر) را یکجا کنید تا حساب و کتاب‌شان جدا دیده شود. ملک را از صفحه همین مجموعه یا از ویرایش ملک به مجموعه وصل کنید.</div>
+  <div class="card tw"><table><tr><th>مجموعه</th><th>تعداد ملک</th><th>قرارداد فعال</th><th>بدهی مستأجرها</th><th></th></tr>${rows || '<tr><td colspan="5" class="muted">مجموعه‌ای ثبت نشده.</td></tr>'}</table></div>`;
+};
+PAGES.group = id => {
+  const g = groupOf(id); if (!g) return '<div class="card">مجموعه پیدا نشد.</div>';
+  const top = rangeForm();
+  const {M, gov, EC} = periodSummary(RP, id);
+  const tot = {}; CURS.forEach(k => { tot[k] = {rent: 0, elec: 0, misc: 0, exp: 0}; Object.values(M).forEach(m => m[k] && Object.keys(tot[k]).forEach(f => tot[k][f] = r2(tot[k][f] + m[k][f]))); });
+  const stats = CURS.filter(k => Object.values(tot[k]).some(Boolean)).map(k => { const x = tot[k], inc = r2(x.rent + x.elec + x.misc), net = r2(inc - x.exp); return `<h4>${CUR[k]}</h4><div class="grid">
+    <div class="stat"><div class="l">درآمد کرایه</div><div class="v">${money(x.rent, k)}</div></div>
+    <div class="stat"><div class="l">درآمد برق مستأجرها</div><div class="v">${money(x.elec, k)}</div></div>
+    <div class="stat"><div class="l">درآمد متفرقه</div><div class="v">${money(x.misc, k)}</div></div>
+    <div class="stat"><div class="l">هزینه‌ها</div><div class="v debt">${money(x.exp, k)}</div></div>
+    <div class="stat"><div class="l">سود خالص</div><div class="v ${net < 0 ? 'debt' : 'ok'}">${money(net, k)}</div></div>
+    <div class="stat"><div class="l">خالص برق (درآمد برق − قبض دولتی)</div><div class="v">${money(r2(gov[k].income - gov[k].cost), k)}</div></div></div>`; }).join('');
+  const ps = S.properties.filter(p => p.groupId === id), cs = groupContracts(id);
+  const prow = ps.map(p => { const pc = cs.filter(c => c.propertyId === p.id), cur = pc.find(c => isActive(c)); return `<tr><td><a href="#/property/${p.id}"><b>${esc(p.code)}</b></a></td><td>${esc(typeOf(p).name)}</td><td>${cur ? `<a href="#/tenant/${cur.tenantId}">${esc(tenantOf(cur).name)}</a>` : '<span class="tag off">خالی</span>'}</td><td>${finCell(finByCur(pc))}</td><td><button class="btn sm" onclick="groupRemoveProp('${p.id}')">خارج از مجموعه</button></td></tr>`; }).join('');
+  const exps = S.expenses.filter(e => e.groupId === id && e.date >= RP.from && e.date <= RP.to).sort((a, b) => b.date.localeCompare(a.date));
+  return `<div class="head"><h2>مجموعه: ${esc(g.name)}</h2><div class="btns"><button class="btn primary" onclick="groupAddProp('${id}')">+ افزودن ملک به مجموعه</button><button class="btn" onclick="expenseForm(null,'${id}')">+ هزینه این مجموعه</button><button class="btn" onclick="listItemForm('groups','${id}')">تغییر نام</button><button class="btn danger" onclick="deleteListItem('groups','${id}')">حذف</button></div></div>
+  ${top}
+  <div class="card"><h3>خلاصه حساب این مجموعه در بازه</h3>${stats || '<div class="muted">در این بازه درآمد یا هزینه‌ای نیست.</div>'}</div>
+  <div class="card"><h3>بدهی مستأجرهای این مجموعه (امروز)</h3>${finStats(finByCur(cs))}</div>
+  <div class="card tw"><h3>ملک‌های این مجموعه</h3><table><tr><th>ملک</th><th>نوع</th><th>مستأجر فعلی</th><th>بدهی</th><th></th></tr>${prow || '<tr><td colspan="5" class="muted">هنوز ملکی به این مجموعه وصل نشده.</td></tr>'}</table></div>
+  <div class="card"><h3>درآمد ماهانه، هزینه‌ها و سود خالص این مجموعه</h3>${incomeTables(M) || '<div class="muted">در این بازه داده‌ای نیست.</div>'}</div>
+  <div class="card tw"><h3>هزینه‌های این مجموعه به تفکیک دسته</h3>${ecTable(EC)}</div>
+  <div class="card tw"><h3>لیست هزینه‌های این مجموعه</h3>${exps.length ? `<table><tr><th>تاریخ</th><th>دسته</th><th>مبلغ</th><th>توضیح</th></tr>${exps.map(e => `<tr><td>${fd(e.date)}</td><td>${esc((byId(S.expenseCats, e.catId) || {}).name)}</td><td>${money(e.amount, e.currency)}</td><td>${esc(e.note)}</td></tr>`).join('')}</table>` : '<div class="muted">—</div>'}</div>`;
+};
+window.groupAddProp = gid => {
+  const opts = S.properties.filter(p => p.groupId !== gid).map(p => [p.id, `${p.code}${p.groupId ? ' (الان در: ' + (groupOf(p.groupId)?.name || '') + ')' : ''}`]);
+  if (!opts.length) return alert('ملک دیگری برای افزودن نیست.');
+  openForm({title: 'افزودن ملک به مجموعه', fields: [{name: 'pid', label: 'ملک', type: 'select', options: opts, required: true},
+    {name: 'h', type: 'html', html: '<div class="hint">بل‌ها، دریافتی‌ها و هزینه‌های قبلی در همان مجموعه‌ای می‌مانند که هنگام ثبت داشتند؛ موارد بعدی به این مجموعه حساب می‌شوند.</div>'}],
+    onSubmit: v => { byId(S.properties, v.pid).groupId = gid; }});
+};
+window.groupRemoveProp = async pid => { if (!confirm('این ملک از مجموعه خارج شود؟')) return; byId(S.properties, pid).groupId = null; await save(); route(); };
+
+PAGES.reports = () => {
+  const top = rangeForm();
   // debtors
   const debt = S.contracts.map(c => ({c, f: contractFin(c)})).filter(x => x.f.rentDebt + x.f.elecDebt > 0).sort((a, b) => a.c.currency.localeCompare(b.c.currency) || (b.f.rentDebt + b.f.elecDebt) - (a.f.rentDebt + a.f.elecDebt));
   const dt = {}; CURS.forEach(k => dt[k] = {r: 0, e: 0});
   const debtRows = debt.map(({c, f}) => { dt[c.currency].r += f.rentDebt; dt[c.currency].e += f.elecDebt; return `<tr><td><a href="#/tenant/${c.tenantId}">${esc(tenantOf(c).name)}</a></td><td dir="ltr" style="text-align:right">${esc(tenantOf(c).phone)}</td><td><a href="#/property/${c.propertyId}">${esc(propOf(c).code)}</a></td><td>${CUR[c.currency]}</td><td>${fmt(f.rentDebt)}</td><td>${fmt(f.elecDebt)}</td><td class="debt">${fmt(f.rentDebt + f.elecDebt)}</td></tr>`; }).join('')
     + CURS.filter(k => dt[k].r + dt[k].e > 0).map(k => `<tr class="tot"><td colspan="3">جمع</td><td>${CUR[k]}</td><td>${fmt(dt[k].r)}</td><td>${fmt(dt[k].e)}</td><td>${fmt(dt[k].r + dt[k].e)}</td></tr>`).join('');
-  // income & expenses by month
-  const M = {};
-  const add = (k, cur, f, v) => { M[k] = M[k] || {}; M[k][cur] = M[k][cur] || {rent: 0, elec: 0, exp: 0}; M[k][cur][f] += v; };
-  if (RP.basis === 'accrual') {
-    S.contracts.forEach(c => rentPeriods(c, RP.to).forEach(p => { if (inR(p.from)) add(mKey(p.from), c.currency, 'rent', p.amount); }));
-    S.bills.filter(b => inR(b.date)).forEach(b => add(mKey(b.date), b.currency, 'elec', b.total));
-  } else S.payments.filter(p => inR(p.date)).forEach(p => { add(mKey(p.date), p.currency, 'rent', p.rentPart); add(mKey(p.date), p.currency, 'elec', p.elecPart); });
-  S.expenses.filter(e => inR(e.date)).forEach(e => add(mKey(e.date), e.currency, 'exp', e.amount));
-  const keys = Object.keys(M).map(Number).sort();
-  const acc = RP.basis === 'accrual';
-  const incTables = CURS.map(k => {
-    const ks = keys.filter(x => M[x][k]); if (!ks.length) return '';
-    const T = {rent: 0, elec: 0, exp: 0};
-    const row = (lab, x, cls = '') => { const inc = x.rent + x.elec, net = inc - x.exp; return `<tr class="${cls}"><td>${lab}</td><td>${fmt(x.rent)}</td><td>${fmt(x.elec)}</td><td><b>${fmt(inc)}</b></td><td>${fmt(x.exp)}</td><td class="${net < 0 ? 'debt' : 'ok'}"><b>${fmt(net)}</b></td></tr>`; };
-    const body = ks.map(x => { const m = M[x][k]; Object.keys(T).forEach(f => T[f] += m[f]); return row(monthName(Math.floor(x / 100), x % 100), m); }).join('') + row('جمع', T, 'tot');
-    return `<h4>${CUR[k]}</h4><div class="tw"><table><tr><th>ماه</th><th>درآمد کرایه</th><th>درآمد برق مستأجرها</th><th>جمع درآمد</th><th>هزینه‌ها (شامل قبض دولتی)</th><th>سود خالص</th></tr>${body}</table></div>`;
-  }).join('');
-  const groupTotals = {};
-  (S.groups || []).forEach(g => groupTotals[g.id] = {AFN: {income: 0, cost: 0}, USD: {income: 0, cost: 0}});
-  const addGroupIncome = (tx, c, amount, currency) => {
-    const g = groupTotals[transactionGroupId(tx, c)];
-    if (g && CURS.includes(currency)) g[currency].income = r2(g[currency].income + amount);
-  };
-  if (RP.basis === 'accrual') {
-    S.bills.filter(b => inR(b.date)).forEach(b => addGroupIncome(b, byId(S.contracts, b.contractId), b.total, b.currency));
-  } else {
-    S.payments.filter(p => inR(p.date) && p.elecPart > 0).forEach(p => addGroupIncome(p, byId(S.contracts, p.contractId), p.elecPart, p.currency));
-  }
-  S.expenses.filter(e => inR(e.date) && isGovPowerExpense(e)).forEach(e => {
-    const gid = Object.prototype.hasOwnProperty.call(e, 'groupId') ? e.groupId : propertyGroupId(byId(S.properties, e.propertyId));
-    const g = groupTotals[gid];
-    if (g && CURS.includes(e.currency)) g[e.currency].cost = r2(g[e.currency].cost + e.amount);
-  });
-  const groupRows = (S.groups || []).flatMap(g => CURS.map(cur => {
-    const x = groupTotals[g.id][cur];
+  const {M, EC} = periodSummary(RP);
+  const incTables = incomeTables(M);
+  const groupRows = (S.groups || []).flatMap(g => { const gs = periodSummary(RP, g.id).gov; return CURS.map(cur => {
+    const x = gs[cur];
     if (!x.income && !x.cost) return '';
-    return `<tr><td>${esc(g.name)}</td><td>${CUR[cur]}</td><td>${fmt(x.income)}</td><td>${fmt(x.cost)}</td><td class="${x.income - x.cost < 0 ? 'debt' : 'ok'}"><b>${fmt(x.income - x.cost)}</b></td></tr>`;
-  })).join('');
-  // expenses by category
-  const EC = {};
-  S.expenses.filter(e => inR(e.date)).forEach(e => { EC[e.catId] = EC[e.catId] || zero(); EC[e.catId][e.currency] += e.amount; });
-  const ecRows = Object.entries(EC).map(([cid, v]) => `<tr><td>${esc((byId(S.expenseCats, cid) || {name: '؟'}).name)}</td><td>${fmt(v.AFN)}</td><td>${fmt(v.USD)}</td></tr>`).join('');
-  const ecT = zero(); Object.values(EC).forEach(v => CURS.forEach(k => ecT[k] += v[k]));
+    return `<tr><td><a href="#/group/${g.id}">${esc(g.name)}</a></td><td>${CUR[cur]}</td><td>${fmt(x.income)}</td><td>${fmt(x.cost)}</td><td class="${x.income - x.cost < 0 ? 'debt' : 'ok'}"><b>${fmt(x.income - x.cost)}</b></td></tr>`;
+  }); }).join('');
+  const pl = x => { const t = {}; CURS.forEach(k => { t[k] = {inc: 0, exp: 0}; Object.values(x).forEach(m => { if (m[k]) { t[k].inc = r2(t[k].inc + m[k].rent + m[k].elec + m[k].misc); t[k].exp = r2(t[k].exp + m[k].exp); } }); }); return t; };
+  const plRows = [...(S.groups || []).map(g => [g.id, `<a href="#/group/${g.id}">${esc(g.name)}</a>`]), [null, 'بدون مجموعه']].flatMap(([gid, name]) => { const t = pl(periodSummary(RP, gid).M); return CURS.filter(k => t[k].inc || t[k].exp).map(k => `<tr><td>${name}</td><td>${CUR[k]}</td><td>${fmt(t[k].inc)}</td><td>${fmt(t[k].exp)}</td><td class="${t[k].inc - t[k].exp < 0 ? 'debt' : 'ok'}"><b>${fmt(r2(t[k].inc - t[k].exp))}</b></td></tr>`); }).join('');
   const accRows = S.accounts.map(a => { const b = accountBalance(a.id); return `<tr><td><a href="#/account/${a.id}">${esc(a.name)}</a></td><td>${fmt(b.AFN)}</td><td>${fmt(b.USD)}</td></tr>`; }).join('');
   return `<div class="head"><h2>گزارش‌ها</h2></div>
-  <div class="card"><form class="form" id="rpf" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
-    <div style="min-width:150px"><label>از تاریخ</label><input data-date name="from" value="${fmtCal(RP.from)}"></div>
-    <div style="min-width:150px"><label>تا تاریخ</label><input data-date name="to" value="${fmtCal(RP.to)}"></div>
-    <div style="min-width:200px"><label>مبنای درآمد</label><select name="basis"><option value="accrual" ${acc ? 'selected' : ''}>حساب‌شده (کرایه و بل‌های صادرشده)</option><option value="cash" ${!acc ? 'selected' : ''}>دریافت‌شده (پول نقد رسیده)</option></select></div>
-    <button class="btn primary" type="submit">نمایش</button></form>
-    <div class="hint">بازه: ${fdText(RP.from)} تا ${fdText(RP.to)}. درآمد برق مستأجرها یکجا ثبت می‌شود و قبض کلی دولت در دسته هزینهٔ «برق دولتی» می‌آید؛ این دو در گزارش کل باهم جمع یا جابه‌جا نمی‌شوند.</div></div>
+  ${top}
   <div class="card tw"><h3>لیست بدهکارها (وضعیت امروز)</h3>${debt.length ? `<table><tr><th>مستأجر</th><th>موبایل</th><th>ملک</th><th>واحد</th><th>بدهی کرایه</th><th>بدهی برق</th><th>جمع</th></tr>${debtRows}</table>` : '<div class="ok">بدهکاری وجود ندارد.</div>'}</div>
   <div class="card"><h3>درآمد ماهانه، هزینه‌ها و سود خالص</h3>${incTables || '<div class="muted">در این بازه داده‌ای نیست.</div>'}</div>
   ${S.groups?.length ? `<div class="card tw"><h3>گزارش برق به تفکیک مجموعه</h3><div class="hint">خالص برق = درآمد برق مستأجرهای مجموعه منهای قبض دولتی ثبت‌شده برای همان مجموعه. این مبلغ در سود خالص کل نیز با سایر درآمدها و هزینه‌ها محاسبه شده است.</div>${groupRows ? `<table><tr><th>مجموعه</th><th>واحد پول</th><th>درآمد برق مستأجرها</th><th>هزینه قبض دولت</th><th>خالص برق</th></tr>${groupRows}</table>` : '<div class="muted">در این بازه برای مجموعه‌ها درآمد یا هزینه برق ثبت نشده.</div>'}</div>` : ''}
-  <div class="card tw"><h3>هزینه‌ها به تفکیک دسته</h3>${ecRows ? `<table><tr><th>دسته</th><th>افغانی</th><th>دالر</th></tr>${ecRows}<tr class="tot"><td>جمع</td><td>${fmt(ecT.AFN)}</td><td>${fmt(ecT.USD)}</td></tr></table>` : '<div class="muted">هزینه‌ای در این بازه نیست.</div>'}</div>
+  ${S.groups?.length ? `<div class="card tw"><h3>سود خالص به تفکیک مجموعه</h3>${plRows ? `<table><tr><th>مجموعه</th><th>واحد پول</th><th>جمع درآمد</th><th>هزینه‌ها</th><th>سود خالص</th></tr>${plRows}</table>` : '<div class="muted">در این بازه داده‌ای نیست.</div>'}</div>` : ''}
+  <div class="card tw"><h3>هزینه‌ها به تفکیک دسته</h3>${ecTable(EC)}</div>
   <div class="card tw"><h3>موجودی هر حساب (امروز)</h3><table><tr><th>حساب</th><th>افغانی</th><th>دالر</th></tr>${accRows}</table></div>`;
 };
 document.addEventListener('submit', e => {
@@ -1005,8 +1187,8 @@ document.addEventListener('submit', e => {
 // ---------- Settings ----------
 const LISTS = {
   propTypes: {title: 'انواع ملک', used: id => S.properties.some(p => p.typeId === id)},
-  groups: {title: 'مجموعه‌های اختیاری ملک‌ها', used: id => S.properties.some(p => p.groupId === id) || S.expenses.some(e => e.groupId === id) || S.bills.some(b => b.groupId === id) || S.payments.some(p => p.groupId === id)},
-  accounts: {title: 'حساب‌ها (محل رسید پول)', used: id => S.payments.some(p => p.accountId === id) || S.expenses.some(e => e.accountId === id)},
+  groups: {title: 'مجموعه‌های اختیاری ملک‌ها', used: id => S.properties.some(p => p.groupId === id) || S.expenses.some(e => e.groupId === id) || S.bills.some(b => b.groupId === id) || S.payments.some(p => p.groupId === id) || S.refunds.some(r => r.groupId === id)},
+  accounts: {title: 'حساب‌ها (محل رسید پول)', used: id => S.payments.some(p => p.accountId === id) || S.expenses.some(e => e.accountId === id) || S.refunds.some(r => r.accountId === id) || S.transfers.some(t => t.fromId === id || t.toId === id) || CURS.some(k => byId(S.accounts, id)?.opening?.[k])},
   expenseCats: {title: 'دسته‌های هزینه', used: id => S.expenses.some(e => e.catId === id)},
 };
 window.listItemForm = (list, id) => {
@@ -1022,7 +1204,8 @@ window.listItemForm = (list, id) => {
 window.deleteListItem = async (list, id) => {
   if (LISTS[list].used(id)) return alert('این مورد استفاده شده و حذف نمی‌شود.');
   if (!confirm('حذف شود؟')) return;
-  S[list] = S[list].filter(x => x.id !== id); await save(); route();
+  S[list] = S[list].filter(x => x.id !== id); await save();
+  if (list === 'groups' && location.hash.includes(id)) location.hash = '#/groups'; else route();
 };
 PAGES.settings = () => {
   const lst = k => `<div class="card tw"><h3>${LISTS[k].title} <button class="btn sm primary" onclick="listItemForm('${k}')">+ افزودن</button></h3><table>${S[k].map(x => `<tr><td>${esc(x.name)}${k === 'propTypes' ? ` <small class="muted">(${x.meters} متر برق)</small>` : ''}</td><td class="btns" style="justify-content:flex-end"><button class="btn sm" onclick="listItemForm('${k}','${x.id}')">ویرایش</button><button class="btn sm danger" onclick="deleteListItem('${k}','${x.id}')">حذف</button></td></tr>`).join('')}</table></div>`;
@@ -1049,7 +1232,7 @@ window.importData = async file => {
     if (!confirm('همه اطلاعات فعلی با فایل پشتیبان جایگزین شود؟')) return;
     await DB.clear('files');
     for (const [k, f] of Object.entries(d.files || {})) await DB.put('files', k, {name: f.name, type: f.type, blob: await (await fetch(f.data)).blob()});
-    S = d.state; await save(); toast('اطلاعات بازگردانی شد'); route();
+    S = d.state; migrateState(); await save(); toast('اطلاعات بازگردانی شد'); route();
   } catch (e) { alert('خطا: ' + e.message); }
 };
 window.wipeData = async () => {
